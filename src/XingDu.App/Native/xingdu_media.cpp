@@ -10,6 +10,12 @@
 #include <dxgi1_2.h>
 #include <mfapi.h>
 #include <mfidl.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <endpointvolume.h>
+#include <mmsystem.h>
+#include <mmreg.h>
+#include <ksmedia.h>
 #include <mfobjects.h>
 #include <mftransform.h>
 #include <mferror.h>
@@ -37,6 +43,7 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "d3d9.lib")
+#pragma comment(lib, "winmm.lib")
 
 #define XD_API extern "C" __declspec(dllexport)
 
@@ -760,6 +767,7 @@ struct Decoder {
     byte codec = 1;
     IMFTransform* mft = nullptr;
     UINT32 width = 0, height = 0;
+    int inW = 0, inH = 0; // frame size currently negotiated on the input type (HEVC negotiation requires it)
     std::vector<uint8_t> lastBgra;
     std::vector<uint8_t> nv12Scratch;
     bool started = false;
@@ -834,7 +842,124 @@ static bool SetupDecoderD3D(Decoder* d) {
     return true;
 }
 
-static bool SetupDecoder(Decoder* d) {
+// ---- Minimal HEVC SPS parser: extract coded luma width/height (Annex-B input) ----
+// The Store HEVC decoder MFT (HEVCVideoExtension) rejects SetOutputType with
+// MF_E_ATTRIBUTENOTFOUND (0xC00D36E6) unless the input type already carries a valid
+// MF_MT_FRAME_SIZE. We derive that size from the SPS in the first keyframe.
+struct XdBitReader {
+    const uint8_t* data;
+    size_t size;
+    size_t bitPos = 0;
+    bool ok = true;
+    XdBitReader(const uint8_t* d, size_t s) : data(d), size(s) {}
+    uint32_t u(int n) {
+        uint32_t v = 0;
+        for (int i = 0; i < n; ++i) {
+            if ((bitPos >> 3) >= size) { ok = false; return v; }
+            int bit = (data[bitPos >> 3] >> (7 - (int)(bitPos & 7))) & 1;
+            v = (v << 1) | (uint32_t)bit;
+            bitPos++;
+        }
+        return v;
+    }
+    uint32_t ue() {
+        int zeros = 0;
+        for (;;) {
+            if ((bitPos >> 3) >= size || zeros > 31) { ok = false; return 0; }
+            int bit = (data[bitPos >> 3] >> (7 - (int)(bitPos & 7))) & 1;
+            bitPos++;
+            if (bit) break;
+            zeros++;
+        }
+        if (zeros == 0) return 0;
+        uint32_t rest = u(zeros);
+        if (!ok) return 0;
+        return ((1u << zeros) - 1u) + rest;
+    }
+};
+
+static void XdSkipHevcProfileTierLevel(XdBitReader& br, int maxSubLayersMinus1) {
+    br.u(2);  // general_profile_space
+    br.u(1);  // general_tier_flag
+    br.u(5);  // general_profile_idc
+    br.u(32); // general_profile_compatibility_flags
+    br.u(32); // general_constraint_indicator_flags (upper 32)
+    br.u(16); // general_constraint_indicator_flags (lower 16)
+    br.u(8);  // general_level_idc
+    bool subProfile[8] = {false};
+    bool subLevel[8] = {false};
+    for (int i = 0; i < maxSubLayersMinus1 && i < 8; ++i) {
+        subProfile[i] = br.u(1) != 0;
+        subLevel[i] = br.u(1) != 0;
+    }
+    if (maxSubLayersMinus1 > 0) {
+        for (int i = maxSubLayersMinus1; i < 8; ++i) br.u(2); // reserved_zero_2bits
+    }
+    for (int i = 0; i < maxSubLayersMinus1 && i < 8; ++i) {
+        if (subProfile[i]) {
+            br.u(2); br.u(1); br.u(5); br.u(32); br.u(32); br.u(16);
+        }
+        if (subLevel[i]) br.u(8);
+    }
+}
+
+static bool XdParseHevcSpsSize(const uint8_t* nal, size_t nalLen, int& outW, int& outH) {
+    if (!nal || nalLen < 5) return false;
+    std::vector<uint8_t> rbsp;
+    rbsp.reserve(nalLen);
+    int zeros = 0;
+    for (size_t i = 2; i < nalLen; ++i) { // skip 2-byte NAL header
+        uint8_t b = nal[i];
+        if (zeros >= 2 && b == 0x03) { zeros = 0; continue; } // emulation_prevention_three_byte
+        rbsp.push_back(b);
+        zeros = (b == 0x00) ? zeros + 1 : 0;
+    }
+    if (rbsp.size() < 4) return false;
+    XdBitReader br(rbsp.data(), rbsp.size());
+    br.u(4);                          // sps_video_parameter_set_id
+    int maxSubLayersMinus1 = (int)br.u(3); // sps_max_sub_layers_minus1
+    br.u(1);                          // sps_temporal_id_nesting_flag
+    XdSkipHevcProfileTierLevel(br, maxSubLayersMinus1);
+    if (!br.ok) return false;
+    br.ue();                          // sps_seq_parameter_set_id
+    uint32_t chroma = br.ue();        // chroma_format_idc
+    if (chroma == 3) br.u(1);         // separate_colour_plane_flag
+    uint32_t w = br.ue();             // pic_width_in_luma_samples
+    uint32_t h = br.ue();             // pic_height_in_luma_samples
+    if (!br.ok || w == 0 || h == 0 || w > 16384 || h > 16384) return false;
+    outW = (int)w;
+    outH = (int)h;
+    return true;
+}
+
+static bool XdExtractHevcSpsSize(const uint8_t* data, size_t len, int& outW, int& outH) {
+    if (!data || len < 6) return false;
+    size_t i = 0;
+    while (i + 4 < len) {
+        if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) {
+            size_t nalStart = i + 3;
+            if (nalStart + 2 > len) break;
+            int nalType = (data[nalStart] >> 1) & 0x3F;
+            size_t j = nalStart + 2;
+            while (j + 2 < len) {
+                if (data[j] == 0 && data[j + 1] == 0 && data[j + 2] == 1) break;
+                ++j;
+            }
+            size_t nalEnd = (j + 2 < len) ? j : len;
+            while (nalEnd > nalStart && data[nalEnd - 1] == 0) --nalEnd; // strip trailing zero bytes (4-byte start code prefix)
+            if (nalType == 33 && nalEnd > nalStart) {
+                if (XdParseHevcSpsSize(data + nalStart, nalEnd - nalStart, outW, outH)) return true;
+            }
+            i = (nalEnd < len) ? nalEnd : len;
+            if (i == len) break;
+        } else {
+            ++i;
+        }
+    }
+    return false;
+}
+
+static bool SetupDecoder(Decoder* d, int frameW = 0, int frameH = 0) {
     IMFTransform* mft = CreateDecoderMft(d->codec);
     if (!mft) return false;
     IMFAttributes* attr = nullptr;
@@ -845,6 +970,17 @@ static bool SetupDecoder(Decoder* d) {
     IMFMediaType* inType = nullptr; MFCreateMediaType(&inType);
     inType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
     inType->SetGUID(MF_MT_SUBTYPE, d->codec == 2 ? MFVideoFormat_HEVC : MFVideoFormat_H264);
+    if (d->codec == 2) {
+        // HEVCVideoExtension MFT only exposes a settable NV12 output type when the input type
+        // carries MF_MT_FRAME_SIZE; without it SetOutputType fails with 0xC00D36E6.
+        // On create we prime with a default size (enough for the capability probe) and
+        // re-negotiate with the real SPS size in XingDu_decoder_decode_annexb.
+        int w = frameW > 0 ? frameW : 1920;
+        int h = frameH > 0 ? frameH : 1080;
+        MFSetAttributeSize(inType, MF_MT_FRAME_SIZE, (UINT32)w, (UINT32)h);
+        d->inW = w;
+        d->inH = h;
+    }
     HRESULT hr = mft->SetInputType(0, inType, 0);
     inType->Release();
     if (FAILED(hr)) { printf("[xingdu-media] dec SetInputType 0x%08X\n", (unsigned)hr); mft->Release(); return false; }
@@ -1063,6 +1199,22 @@ XD_API int XingDu_decoder_decode_annexb(void* dec, byte* annexbData, int annexbL
             return 1;
         }
         return 2;
+    }
+    if (d->codec == 2) {
+        int sw = 0, sh = 0;
+        if (XdExtractHevcSpsSize(annexbData, (size_t)annexbLen, sw, sh) && (sw != d->inW || sh != d->inH)) {
+            // Re-negotiate the HEVC decoder with the stream's real coded size (SPS).
+            if (d->mft) {
+                d->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+                d->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+                d->mft->Release();
+                d->mft = nullptr;
+            }
+            d->outputSet = false;
+            d->width = 0;
+            d->height = 0;
+            if (!SetupDecoder(d, sw, sh)) return -1;
+        }
     }
     IMFSample* sample = CreateSampleFromBuffer(annexbData, (size_t)annexbLen, (LONGLONG)timestampUs * 10, 0);
     if (!sample) return -1;
@@ -1641,18 +1793,680 @@ XD_API int XingDu_media_startup() { EnsureMfStarted(); return 0; }
 XD_API void XingDu_media_set_convert_mode(int mode) { InterlockedExchange(&g_convertMode, mode); }
 XD_API int XingDu_media_get_convert_mode() { return (int)InterlockedCompareExchange(&g_convertMode, 0, 0); }
 
-// Audio: phase 1 stubs (callers degrade to silent)
-XD_API void* XingDu_aac_encoder_create(int sampleRate, int channels, int bitrateBps) { return nullptr; }
-XD_API void XingDu_aac_encoder_destroy(void* enc) {}
-XD_API int XingDu_aac_encoder_encode_pcm16(void* enc, short* pcmSamples, int frameCount, uint64_t timestampUs, byte* outAac, int outCapacity) { return -1; }
-XD_API void* XingDu_aac_decoder_create(int sampleRate, int channels) { return nullptr; }
-XD_API void XingDu_aac_decoder_destroy(void* dec) {}
-XD_API int XingDu_aac_decoder_decode_pcm16(void* dec, byte* aacData, int aacLen, uint64_t timestampUs, short* outPcm16, int maxSamples) { return 0; }
-XD_API void* XingDu_wasapi_loopback_create(byte muteHostSpeakers) { return nullptr; }
-XD_API void XingDu_wasapi_loopback_set_mute_host(void* cap, byte muteHostSpeakers) {}
-XD_API int XingDu_wasapi_loopback_read_pcm16(void* cap, short* outPcm16, int maxFrames) { return 0; }
-XD_API void XingDu_wasapi_loopback_destroy(void* cap) {}
-XD_API void* XingDu_waveout_create(int sampleRate, int channels) { return nullptr; }
-XD_API int XingDu_waveout_submit_pcm16(void* player, short* pcmSamples, int sampleCount) { return 0; }
-XD_API void XingDu_waveout_reset(void* player) {}
-XD_API void XingDu_waveout_destroy(void* player) {}
+// ============================================================================
+// Audio: WASAPI loopback capture (48kHz stereo PCM16)
+// ============================================================================
+
+struct WasapiLoopback {
+    IMMDeviceEnumerator* enumerator = nullptr;
+    IMMDevice* device = nullptr;
+    IAudioClient* client = nullptr;
+    IAudioCaptureClient* capture = nullptr;
+    IAudioEndpointVolume* endpointVol = nullptr;
+    bool prevMute = false;
+    bool muteApplied = false;
+    WAVEFORMATEX* mixFmt = nullptr;
+    bool srcFloat = false;
+    int srcChannels = 2;
+    int srcRate = 48000;
+    int srcBits = 16;
+    int srcStride = 4; // bytes per frame
+    std::vector<short> pending; // interleaved stereo 48k PCM16
+    double resamplePhase = 0.0;
+    CRITICAL_SECTION cs;
+};
+
+static void WasapiSetMute(WasapiLoopback* cap, bool wantMute) {
+    if (!cap || !cap->endpointVol) return;
+    if (wantMute == cap->muteApplied) return;
+    if (SUCCEEDED(cap->endpointVol->SetMute(wantMute ? TRUE : FALSE, nullptr))) {
+        cap->muteApplied = wantMute;
+    }
+}
+
+static inline float XdReadFloatSample(const BYTE* p, int bits, bool isFloat) {
+    if (isFloat) {
+        if (bits == 32) { float f; memcpy(&f, p, 4); return f; }
+        if (bits == 64) { double d; memcpy(&d, p, 8); return (float)d; }
+        return 0.0f;
+    }
+    if (bits == 16) { short s; memcpy(&s, p, 2); return s / 32768.0f; }
+    if (bits == 24) {
+        int v = (int)((uint32_t)p[0] << 8 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 24);
+        return (float)(v >> 8) / 8388608.0f;
+    }
+    if (bits == 32) { int v; memcpy(&v, p, 4); return (float)(v / 2147483648.0); }
+    return 0.0f;
+}
+
+static inline short XdFloatToS16(float f) {
+    if (f > 1.0f) f = 1.0f;
+    if (f < -1.0f) f = -1.0f;
+    int v = (int)lroundf(f * 32767.0f);
+    if (v > 32767) v = 32767;
+    if (v < -32768) v = -32768;
+    return (short)v;
+}
+
+static void WasapiConvertPacket(WasapiLoopback* cap, const BYTE* data, UINT32 frames, bool silent, int dstRate) {
+    if (frames == 0) return;
+    if (silent || !data) {
+        size_t outFrames = frames;
+        if (cap->srcRate != dstRate) {
+            double step = (double)cap->srcRate / (double)dstRate;
+            outFrames = 0;
+            double phase = cap->resamplePhase + (double)frames;
+            while (phase >= step) { outFrames++; phase -= step; }
+            cap->resamplePhase = phase;
+        }
+        cap->pending.insert(cap->pending.end(), outFrames * 2, 0);
+    } else {
+        for (UINT32 f = 0; f < frames; ++f) {
+            const BYTE* fr = data + (size_t)f * (size_t)cap->srcStride;
+            float l = XdReadFloatSample(fr, cap->srcBits, cap->srcFloat);
+            float r = cap->srcChannels >= 2 ? XdReadFloatSample(fr + cap->srcBits / 8, cap->srcBits, cap->srcFloat) : l;
+            short sl = XdFloatToS16(l);
+            short sr = XdFloatToS16(r);
+            if (cap->srcRate == dstRate) {
+                cap->pending.push_back(sl);
+                cap->pending.push_back(sr);
+            } else {
+                double step = (double)cap->srcRate / (double)dstRate;
+                cap->resamplePhase += 1.0;
+                while (cap->resamplePhase >= step) {
+                    cap->pending.push_back(sl);
+                    cap->pending.push_back(sr);
+                    cap->resamplePhase -= step;
+                }
+            }
+        }
+    }
+    // Cap internal backlog at ~3 seconds so a stalled consumer cannot grow memory without bound.
+    size_t maxSamples = (size_t)dstRate * 2 * 3;
+    if (cap->pending.size() > maxSamples) {
+        cap->pending.erase(cap->pending.begin(), cap->pending.begin() + (cap->pending.size() - maxSamples));
+    }
+}
+
+XD_API void* XingDu_wasapi_loopback_create(byte muteHostSpeakers) {
+    EnsureMfStarted();
+    WasapiLoopback* cap = new WasapiLoopback();
+    InitializeCriticalSection(&cap->cs);
+
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&cap->enumerator));
+    if (FAILED(hr) || !cap->enumerator) goto fail;
+    hr = cap->enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &cap->device);
+    if (FAILED(hr) || !cap->device) goto fail;
+    hr = cap->device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&cap->client);
+    if (FAILED(hr) || !cap->client) goto fail;
+    hr = cap->client->GetMixFormat(&cap->mixFmt);
+    if (FAILED(hr) || !cap->mixFmt) goto fail;
+    {
+        WAVEFORMATEX want = {};
+        want.wFormatTag = WAVE_FORMAT_PCM;
+        want.nChannels = 2;
+        want.nSamplesPerSec = 48000;
+        want.wBitsPerSample = 16;
+        want.nBlockAlign = (WORD)(want.nChannels * want.wBitsPerSample / 8);
+        want.nAvgBytesPerSec = want.nSamplesPerSec * want.nBlockAlign;
+        REFERENCE_TIME dur = 1000000; // 100 ms shared buffer
+        hr = cap->client->Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            dur, 0, &want, nullptr);
+        if (SUCCEEDED(hr)) {
+            cap->srcRate = 48000;
+            cap->srcChannels = 2;
+            cap->srcBits = 16;
+            cap->srcFloat = false;
+            cap->srcStride = 4;
+        } else {
+            // Fallback: use the endpoint's native mix format and convert ourselves.
+            cap->srcRate = (int)cap->mixFmt->nSamplesPerSec;
+            cap->srcChannels = (int)cap->mixFmt->nChannels;
+            cap->srcBits = (int)cap->mixFmt->wBitsPerSample;
+            cap->srcStride = (int)cap->mixFmt->nBlockAlign;
+            cap->srcFloat = cap->mixFmt->wFormatTag == WAVE_FORMAT_IEEE_FLOAT;
+            if (cap->mixFmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
+                WAVEFORMATEXTENSIBLE* fx = (WAVEFORMATEXTENSIBLE*)cap->mixFmt;
+                cap->srcFloat = IsEqualGUID(fx->SubFormat, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT) != 0;
+            }
+            if (cap->srcStride <= 0) cap->srcStride = cap->srcChannels * (cap->srcBits / 8);
+            if (cap->srcStride <= 0) goto fail;
+            hr = cap->client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, dur, 0, cap->mixFmt, nullptr);
+            if (FAILED(hr)) goto fail;
+        }
+    }
+    hr = cap->client->GetService(IID_PPV_ARGS(&cap->capture));
+    if (FAILED(hr) || !cap->capture) goto fail;
+
+    if (SUCCEEDED(cap->device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, (void**)&cap->endpointVol)) && cap->endpointVol) {
+        BOOL m = FALSE;
+        if (SUCCEEDED(cap->endpointVol->GetMute(&m))) cap->prevMute = (m != FALSE);
+        cap->muteApplied = cap->prevMute;
+        WasapiSetMute(cap, muteHostSpeakers != 0);
+    }
+
+    hr = cap->client->Start();
+    if (FAILED(hr)) goto fail;
+    return (void*)cap;
+
+fail:
+    if (cap->client) cap->client->Stop();
+    if (cap->endpointVol) {
+        WasapiSetMute(cap, cap->prevMute);
+        cap->endpointVol->Release();
+    }
+    if (cap->capture) cap->capture->Release();
+    if (cap->client) cap->client->Release();
+    if (cap->device) cap->device->Release();
+    if (cap->enumerator) cap->enumerator->Release();
+    if (cap->mixFmt) CoTaskMemFree(cap->mixFmt);
+    DeleteCriticalSection(&cap->cs);
+    delete cap;
+    return nullptr;
+}
+
+XD_API void XingDu_wasapi_loopback_set_mute_host(void* capPtr, byte muteHostSpeakers) {
+    WasapiLoopback* cap = (WasapiLoopback*)capPtr;
+    if (cap) WasapiSetMute(cap, muteHostSpeakers != 0);
+}
+
+XD_API int XingDu_wasapi_loopback_read_pcm16(void* capPtr, short* outPcm16, int maxFrames) {
+    WasapiLoopback* cap = (WasapiLoopback*)capPtr;
+    if (!cap || !outPcm16 || maxFrames <= 0) return 0;
+    ULONGLONG deadline = GetTickCount64() + 20;
+    for (;;) {
+        UINT32 packetFrames = 0;
+        HRESULT hr = cap->capture->GetNextPacketSize(&packetFrames);
+        if (hr == AUDCLNT_E_DEVICE_INVALIDATED) return -1;
+        if (FAILED(hr)) return -1;
+        while (packetFrames > 0) {
+            BYTE* pData = nullptr;
+            UINT32 frames = 0;
+            DWORD flags = 0;
+            hr = cap->capture->GetBuffer(&pData, &frames, &flags, nullptr, nullptr);
+            if (hr == AUDCLNT_E_DEVICE_INVALIDATED) return -1;
+            if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
+            if (FAILED(hr)) break;
+            WasapiConvertPacket(cap, pData, frames, (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0, 48000);
+            cap->capture->ReleaseBuffer(frames);
+            hr = cap->capture->GetNextPacketSize(&packetFrames);
+            if (hr == AUDCLNT_E_DEVICE_INVALIDATED) return -1;
+            if (FAILED(hr)) { packetFrames = 0; break; }
+        }
+
+        EnterCriticalSection(&cap->cs);
+        size_t availFrames = cap->pending.size() / 2;
+        if (availFrames > 0) {
+            int n = (int)(availFrames < (size_t)maxFrames ? availFrames : (size_t)maxFrames);
+            memcpy(outPcm16, cap->pending.data(), (size_t)n * 2 * sizeof(short));
+            cap->pending.erase(cap->pending.begin(), cap->pending.begin() + (size_t)n * 2);
+            LeaveCriticalSection(&cap->cs);
+            return n;
+        }
+        LeaveCriticalSection(&cap->cs);
+        if (GetTickCount64() >= deadline) return 0;
+        Sleep(2);
+    }
+}
+
+XD_API void XingDu_wasapi_loopback_destroy(void* capPtr) {
+    WasapiLoopback* cap = (WasapiLoopback*)capPtr;
+    if (!cap) return;
+    if (cap->client) cap->client->Stop();
+    if (cap->endpointVol) {
+        WasapiSetMute(cap, cap->prevMute);
+        cap->endpointVol->Release();
+    }
+    if (cap->capture) cap->capture->Release();
+    if (cap->client) cap->client->Release();
+    if (cap->device) cap->device->Release();
+    if (cap->enumerator) cap->enumerator->Release();
+    if (cap->mixFmt) CoTaskMemFree(cap->mixFmt);
+    DeleteCriticalSection(&cap->cs);
+    delete cap;
+}
+
+// ============================================================================
+// Audio: waveOut PCM16 playback with bounded multi-buffer queue
+// ============================================================================
+
+struct WaveOutSlot {
+    WAVEHDR hdr;
+    std::vector<BYTE> buf;
+    bool inUse;
+};
+
+struct WaveOutPlayer {
+    HWAVEOUT hwo = nullptr;
+    WAVEFORMATEX wfx = {};
+    std::vector<WaveOutSlot> slots;
+    int capacityBytes = 0;
+    CRITICAL_SECTION cs;
+};
+
+XD_API void* XingDu_waveout_create(int sampleRate, int channels) {
+    if (sampleRate < 8000 || sampleRate > 192000) return nullptr;
+    if (channels < 1) channels = 1;
+    if (channels > 2) channels = 2;
+    WaveOutPlayer* p = new WaveOutPlayer();
+    InitializeCriticalSection(&p->cs);
+
+    p->wfx.wFormatTag = WAVE_FORMAT_PCM;
+    p->wfx.nChannels = (WORD)channels;
+    p->wfx.nSamplesPerSec = (DWORD)sampleRate;
+    p->wfx.wBitsPerSample = 16;
+    p->wfx.nBlockAlign = (WORD)(channels * 2);
+    p->wfx.nAvgBytesPerSec = (DWORD)(sampleRate * p->wfx.nBlockAlign);
+    p->wfx.cbSize = 0;
+
+    if (waveOutOpen(&p->hwo, WAVE_MAPPER, &p->wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR || !p->hwo) {
+        DeleteCriticalSection(&p->cs);
+        delete p;
+        return nullptr;
+    }
+
+    p->capacityBytes = sampleRate * (int)p->wfx.nBlockAlign / 16; // ~62.5 ms per buffer
+    if (p->capacityBytes < 4096) p->capacityBytes = 4096;
+    if (p->capacityBytes > 32768) p->capacityBytes = 32768;
+
+    const int kSlots = 6;
+    p->slots.resize((size_t)kSlots);
+    for (int i = 0; i < kSlots; ++i) {
+        WaveOutSlot& s = p->slots[(size_t)i];
+        s.buf.resize((size_t)p->capacityBytes);
+        ZeroMemory(&s.hdr, sizeof(WAVEHDR));
+        s.hdr.lpData = (LPSTR)s.buf.data();
+        s.hdr.dwBufferLength = (DWORD)p->capacityBytes;
+        s.inUse = false;
+        if (waveOutPrepareHeader(p->hwo, &s.hdr, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+            for (int j = 0; j < i; ++j) waveOutUnprepareHeader(p->hwo, &p->slots[(size_t)j].hdr, sizeof(WAVEHDR));
+            waveOutClose(p->hwo);
+            DeleteCriticalSection(&p->cs);
+            delete p;
+            return nullptr;
+        }
+    }
+    return (void*)p;
+}
+
+XD_API int XingDu_waveout_submit_pcm16(void* playerPtr, short* pcmSamples, int sampleCount) {
+    WaveOutPlayer* p = (WaveOutPlayer*)playerPtr;
+    if (!p || !pcmSamples || sampleCount <= 0) return 0;
+    int bytesTotal = sampleCount * (int)sizeof(short);
+    const BYTE* src = (const BYTE*)pcmSamples;
+    int written = 0;
+
+    EnterCriticalSection(&p->cs);
+    while (written < bytesTotal) {
+        WaveOutSlot* target = nullptr;
+        for (auto& s : p->slots) {
+            if (!s.inUse) { target = &s; break; }
+            if ((s.hdr.dwFlags & WHDR_DONE) != 0) { s.inUse = false; target = &s; break; }
+        }
+        if (!target) break; // queue full -> drop remainder to bound latency
+        int chunk = bytesTotal - written;
+        if (chunk > p->capacityBytes) chunk = p->capacityBytes;
+        memcpy(target->buf.data(), src + written, (size_t)chunk);
+        target->hdr.dwBufferLength = (DWORD)chunk;
+        target->hdr.dwFlags &= ~WHDR_DONE;
+        target->inUse = true;
+        if (waveOutWrite(p->hwo, &target->hdr, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+            target->inUse = false;
+            break;
+        }
+        written += chunk;
+    }
+    LeaveCriticalSection(&p->cs);
+    return written / (int)sizeof(short);
+}
+
+XD_API void XingDu_waveout_reset(void* playerPtr) {
+    WaveOutPlayer* p = (WaveOutPlayer*)playerPtr;
+    if (!p || !p->hwo) return;
+    EnterCriticalSection(&p->cs);
+    waveOutReset(p->hwo);
+    for (auto& s : p->slots) s.inUse = false;
+    LeaveCriticalSection(&p->cs);
+}
+
+XD_API void XingDu_waveout_destroy(void* playerPtr) {
+    WaveOutPlayer* p = (WaveOutPlayer*)playerPtr;
+    if (!p) return;
+    if (p->hwo) {
+        waveOutReset(p->hwo);
+        for (auto& s : p->slots) {
+            if ((s.hdr.dwFlags & WHDR_PREPARED) != 0) {
+                waveOutUnprepareHeader(p->hwo, &s.hdr, sizeof(WAVEHDR));
+            }
+        }
+        waveOutClose(p->hwo);
+        p->hwo = nullptr;
+    }
+    DeleteCriticalSection(&p->cs);
+    delete p;
+}
+
+// ============================================================================
+// Audio: Media Foundation AAC-LC encoder / decoder (ADTS framed, PCM16)
+// ============================================================================
+
+struct AacEncoder {
+    IMFTransform* mft = nullptr;
+    int sr = 48000;
+    int ch = 2;
+    int bitrate = 128000;
+};
+
+struct AacDecoder {
+    IMFTransform* mft = nullptr;
+    int sr = 48000;
+    int ch = 2;
+};
+
+static IMFTransform* FindAudioCodecMft(REFGUID category, REFGUID inSub, REFGUID outSub) {
+    MFT_REGISTER_TYPE_INFO inInfo = { MFMediaType_Audio, inSub };
+    MFT_REGISTER_TYPE_INFO outInfo = { MFMediaType_Audio, outSub };
+    IMFActivate** acts = nullptr;
+    UINT32 count = 0;
+    HRESULT hr = MFTEnumEx(category, MFT_ENUM_FLAG_SYNCMFT, &inInfo, &outInfo, &acts, &count);
+    if (FAILED(hr) || count == 0 || !acts) return nullptr;
+    IMFTransform* mft = nullptr;
+    for (UINT32 i = 0; i < count && !mft; ++i) {
+        IMFTransform* candidate = nullptr;
+        if (SUCCEEDED(acts[i]->ActivateObject(IID_PPV_ARGS(&candidate))) && candidate) {
+            mft = candidate;
+        }
+    }
+    for (UINT32 i = 0; i < count; ++i) acts[i]->Release();
+    CoTaskMemFree(acts);
+    return mft;
+}
+
+XD_API void* XingDu_aac_encoder_create(int sampleRate, int channels, int bitrateBps) {
+    EnsureMfStarted();
+    if (sampleRate < 8000) sampleRate = 48000;
+    if (channels < 1) channels = 1;
+    if (channels > 2) channels = 2;
+    if (bitrateBps < 32000) bitrateBps = 128000;
+
+    IMFTransform* mft = FindAudioCodecMft(MFT_CATEGORY_AUDIO_ENCODER, MFAudioFormat_PCM, MFAudioFormat_AAC);
+    if (!mft) return nullptr;
+
+    // Output type: AAC-LC with ADTS framing (payload type 1)
+    bool outSet = false;
+    IMFMediaType* outT = nullptr;
+    if (SUCCEEDED(MFCreateMediaType(&outT)) && outT) {
+        outT->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+        outT->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
+        outT->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+        outT->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, (UINT32)sampleRate);
+        outT->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, (UINT32)channels);
+        outT->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, (UINT32)(bitrateBps / 8));
+        outT->SetUINT32(MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29);
+        outT->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 1);
+        if (SUCCEEDED(mft->SetOutputType(0, outT, 0))) outSet = true;
+        outT->Release();
+    }
+    if (!outSet) {
+        for (DWORD i = 0; i < 16; ++i) {
+            IMFMediaType* avail = nullptr;
+            if (FAILED(mft->GetOutputAvailableType(0, i, &avail)) || !avail) break;
+            GUID sub = GUID_NULL; avail->GetGUID(MF_MT_SUBTYPE, &sub);
+            if (sub == MFAudioFormat_AAC) {
+                avail->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 1);
+                if (SUCCEEDED(mft->SetOutputType(0, avail, 0))) { outSet = true; avail->Release(); break; }
+            }
+            avail->Release();
+        }
+    }
+    if (!outSet) { mft->Release(); return nullptr; }
+
+    IMFMediaType* inT = nullptr;
+    if (FAILED(MFCreateMediaType(&inT)) || !inT) { mft->Release(); return nullptr; }
+    inT->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+    inT->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+    inT->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, (UINT32)channels);
+    inT->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, (UINT32)sampleRate);
+    inT->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+    inT->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, (UINT32)(channels * 2));
+    inT->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, (UINT32)(sampleRate * channels * 2));
+    HRESULT hr = mft->SetInputType(0, inT, 0);
+    inT->Release();
+    if (FAILED(hr)) { mft->Release(); return nullptr; }
+
+    mft->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+    mft->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+
+    AacEncoder* e = new AacEncoder();
+    e->mft = mft;
+    e->sr = sampleRate;
+    e->ch = channels;
+    e->bitrate = bitrateBps;
+    return (void*)e;
+}
+
+XD_API void XingDu_aac_encoder_destroy(void* encPtr) {
+    AacEncoder* e = (AacEncoder*)encPtr;
+    if (!e) return;
+    if (e->mft) {
+        e->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+        e->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+        e->mft->Release();
+    }
+    delete e;
+}
+
+XD_API int XingDu_aac_encoder_encode_pcm16(void* encPtr, short* pcmSamples, int frameCount, uint64_t timestampUs, byte* outAac, int outCapacity) {
+    AacEncoder* e = (AacEncoder*)encPtr;
+    if (!e || !e->mft || !pcmSamples || frameCount <= 0 || !outAac || outCapacity <= 0) return -1;
+    DWORD bytes = (DWORD)((size_t)frameCount * (size_t)e->ch * sizeof(short));
+    LONGLONG sampleTime = (LONGLONG)(timestampUs * 10ULL);
+    LONGLONG dur = (LONGLONG)((double)frameCount * 10000000.0 / (double)e->sr);
+    IMFSample* inp = CreateSampleFromBuffer((const uint8_t*)pcmSamples, bytes, sampleTime, dur);
+    if (!inp) return -1;
+    HRESULT hr = e->mft->ProcessInput(0, inp, 0);
+    inp->Release();
+    if (FAILED(hr)) return -1;
+
+    int total = 0;
+    for (int tries = 0; tries < 8; ++tries) {
+        MFT_OUTPUT_STREAM_INFO osi = {};
+        if (FAILED(e->mft->GetOutputStreamInfo(0, &osi))) break;
+        DWORD bufSize = osi.cbSize > 0 ? osi.cbSize : 8192;
+        MFT_OUTPUT_DATA_BUFFER ob = {};
+        ob.dwStreamID = 0;
+        IMFSample* os = nullptr;
+        bool mftProvides = (osi.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) != 0;
+        if (!mftProvides) {
+            MFCreateSample(&os);
+            IMFMediaBuffer* mb = nullptr;
+            MFCreateMemoryBuffer(bufSize, &mb);
+            if (mb) { os->AddBuffer(mb); mb->Release(); }
+            ob.pSample = os;
+        }
+        DWORD status = 0;
+        hr = e->mft->ProcessOutput(0, 1, &ob, &status);
+        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
+            if (os) os->Release();
+            if (ob.pEvents) ob.pEvents->Release();
+            break;
+        }
+        if (SUCCEEDED(hr) && ob.pSample) {
+            std::vector<uint8_t> bytesOut;
+            if (CopySampleBytes(ob.pSample, bytesOut) && !bytesOut.empty()) {
+                int n = (int)bytesOut.size();
+                if (total + n <= outCapacity) {
+                    memcpy(outAac + total, bytesOut.data(), (size_t)n);
+                    total += n;
+                }
+            }
+        }
+        if (ob.pEvents) ob.pEvents->Release();
+        if (!mftProvides) { if (os) os->Release(); }
+        else { if (ob.pSample) ob.pSample->Release(); }
+        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) continue;
+        if (FAILED(hr)) break;
+    }
+    return total > 0 ? total : -1;
+}
+
+XD_API void* XingDu_aac_decoder_create(int sampleRate, int channels) {
+    EnsureMfStarted();
+    if (sampleRate <= 0) sampleRate = 48000;
+    if (channels < 1) channels = 1;
+    if (channels > 2) channels = 2;
+
+    IMFTransform* mft = FindAudioCodecMft(MFT_CATEGORY_AUDIO_DECODER, MFAudioFormat_AAC, MFAudioFormat_PCM);
+    if (!mft) return nullptr;
+
+    // Input type: AAC-LC ADTS
+    bool inSet = false;
+    IMFMediaType* inT = nullptr;
+    if (SUCCEEDED(MFCreateMediaType(&inT)) && inT) {
+        inT->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+        inT->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
+        inT->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, (UINT32)sampleRate);
+        inT->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, (UINT32)channels);
+        inT->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+        inT->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 1);
+        if (SUCCEEDED(mft->SetInputType(0, inT, 0))) inSet = true;
+        inT->Release();
+    }
+    if (!inSet) {
+        for (DWORD i = 0; i < 16; ++i) {
+            IMFMediaType* avail = nullptr;
+            if (FAILED(mft->GetInputAvailableType(0, i, &avail)) || !avail) break;
+            GUID sub = GUID_NULL; avail->GetGUID(MF_MT_SUBTYPE, &sub);
+            UINT32 payload = 0; avail->GetUINT32(MF_MT_AAC_PAYLOAD_TYPE, &payload);
+            if (sub == MFAudioFormat_AAC && payload == 1) {
+                if (SUCCEEDED(mft->SetInputType(0, avail, 0))) { inSet = true; avail->Release(); break; }
+            }
+            avail->Release();
+        }
+    }
+    if (!inSet) { mft->Release(); return nullptr; }
+
+    // Output type: PCM16 at requested rate/channels
+    bool outSet = false;
+    IMFMediaType* outT = nullptr;
+    if (SUCCEEDED(MFCreateMediaType(&outT)) && outT) {
+        outT->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+        outT->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+        outT->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, (UINT32)channels);
+        outT->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, (UINT32)sampleRate);
+        outT->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+        outT->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, (UINT32)(channels * 2));
+        outT->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, (UINT32)(sampleRate * channels * 2));
+        if (SUCCEEDED(mft->SetOutputType(0, outT, 0))) outSet = true;
+        outT->Release();
+    }
+    if (!outSet) {
+        for (DWORD i = 0; i < 16; ++i) {
+            IMFMediaType* avail = nullptr;
+            if (FAILED(mft->GetOutputAvailableType(0, i, &avail)) || !avail) break;
+            GUID sub = GUID_NULL; avail->GetGUID(MF_MT_SUBTYPE, &sub);
+            if (sub == MFAudioFormat_PCM) {
+                if (SUCCEEDED(mft->SetOutputType(0, avail, 0))) { outSet = true; avail->Release(); break; }
+            }
+            avail->Release();
+        }
+    }
+    if (!outSet) { mft->Release(); return nullptr; }
+
+    mft->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+    mft->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+
+    AacDecoder* d = new AacDecoder();
+    d->mft = mft;
+    d->sr = sampleRate;
+    d->ch = channels;
+    return (void*)d;
+}
+
+XD_API void XingDu_aac_decoder_destroy(void* decPtr) {
+    AacDecoder* d = (AacDecoder*)decPtr;
+    if (!d) return;
+    if (d->mft) {
+        d->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+        d->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+        d->mft->Release();
+    }
+    delete d;
+}
+
+XD_API int XingDu_aac_decoder_decode_pcm16(void* decPtr, byte* aacData, int aacLen, uint64_t timestampUs, short* outPcm16, int maxSamples) {
+    AacDecoder* d = (AacDecoder*)decPtr;
+    if (!d || !d->mft || !aacData || aacLen <= 0 || !outPcm16 || maxSamples <= 0) return 0;
+    LONGLONG sampleTime = (LONGLONG)(timestampUs * 10ULL);
+    LONGLONG dur = (LONGLONG)(1024LL * 10000000LL / (d->sr > 0 ? d->sr : 48000));
+    IMFSample* inp = CreateSampleFromBuffer((const uint8_t*)aacData, (size_t)aacLen, sampleTime, dur);
+    if (!inp) return 0;
+    HRESULT hr = d->mft->ProcessInput(0, inp, 0);
+    inp->Release();
+    if (FAILED(hr)) return 0;
+
+    int totalSamples = 0;
+    for (int tries = 0; tries < 8 && totalSamples < maxSamples; ++tries) {
+        MFT_OUTPUT_STREAM_INFO osi = {};
+        if (FAILED(d->mft->GetOutputStreamInfo(0, &osi))) break;
+        DWORD bufSize = osi.cbSize > 0 ? osi.cbSize : 16384;
+        MFT_OUTPUT_DATA_BUFFER ob = {};
+        ob.dwStreamID = 0;
+        IMFSample* os = nullptr;
+        bool mftProvides = (osi.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) != 0;
+        if (!mftProvides) {
+            MFCreateSample(&os);
+            IMFMediaBuffer* mb = nullptr;
+            MFCreateMemoryBuffer(bufSize, &mb);
+            if (mb) { os->AddBuffer(mb); mb->Release(); }
+            ob.pSample = os;
+        }
+        DWORD status = 0;
+        hr = d->mft->ProcessOutput(0, 1, &ob, &status);
+        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
+            if (os) os->Release();
+            if (ob.pEvents) ob.pEvents->Release();
+            break;
+        }
+        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
+            // Re-pick a PCM output type and retry draining.
+            for (DWORD i = 0; i < 16; ++i) {
+                IMFMediaType* avail = nullptr;
+                if (FAILED(d->mft->GetOutputAvailableType(0, i, &avail)) || !avail) break;
+                GUID sub = GUID_NULL; avail->GetGUID(MF_MT_SUBTYPE, &sub);
+                if (sub == MFAudioFormat_PCM) {
+                    if (SUCCEEDED(d->mft->SetOutputType(0, avail, 0))) { avail->Release(); break; }
+                }
+                avail->Release();
+            }
+            if (ob.pEvents) ob.pEvents->Release();
+            if (!mftProvides) { if (os) os->Release(); }
+            else { if (ob.pSample) ob.pSample->Release(); }
+            continue;
+        }
+        if (SUCCEEDED(hr) && ob.pSample) {
+            IMFMediaBuffer* mb = nullptr;
+            if (SUCCEEDED(ob.pSample->ConvertToContiguousBuffer(&mb)) && mb) {
+                BYTE* p = nullptr; DWORD len = 0;
+                if (SUCCEEDED(mb->Lock(&p, nullptr, &len)) && p && len > 0) {
+                    int samples = (int)(len / sizeof(short));
+                    int room = maxSamples - totalSamples;
+                    if (samples > room) samples = room;
+                    if (samples > 0) {
+                        memcpy(outPcm16 + totalSamples, p, (size_t)samples * sizeof(short));
+                        totalSamples += samples;
+                    }
+                    mb->Unlock();
+                }
+                mb->Release();
+            }
+        }
+        if (ob.pEvents) ob.pEvents->Release();
+        if (!mftProvides) { if (os) os->Release(); }
+        else { if (ob.pSample) ob.pSample->Release(); }
+        if (FAILED(hr)) break;
+    }
+    return totalSamples;
+}
