@@ -711,7 +711,10 @@ public sealed class XingDuBridge : IDisposable
     {
         string raw = (target ?? "").Trim();
         ushort port = defaultPort == 0 ? (ushort)39481 : defaultPort;
-        if (IPAddress.TryParse(raw, out var ip))
+        // 仅当输入形如 IP 字面量（IPv4 含点 / IPv6 含冒号）才按 IP 解析：
+        // 9 位纯数字设备码会被 IPAddress.TryParse 当成整数 IPv4（如 "983866099" -> 58.164.154.243），
+        // 否则会被误连到公网错误地址并超时。
+        if ((raw.Contains('.') || raw.Contains(':')) && IPAddress.TryParse(raw, out var ip))
             return (ip, port);
 
         string digits = new string(raw.Where(char.IsDigit).ToArray());
@@ -1134,7 +1137,7 @@ public sealed class XingDuBridge : IDisposable
                     });
                     continue;
                 }
-                if (IPAddress.TryParse(target, out var ip))
+                if ((target.Contains('.') || target.Contains(':')) && IPAddress.TryParse(target, out var ip))
                 {
                     bool online = false;
                     try

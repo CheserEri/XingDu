@@ -1009,6 +1009,8 @@ public sealed class ServiceHostWorker : IDisposable
             HostPort = _cfg.HostPort,
             HostPin = _cfg.HostPin,
             AutoStartHost = _cfg.AutoStartHost,
+            DeviceId = snap.DeviceId,
+            DeviceName = snap.DeviceName,
             DeviceCode = snap.DeviceCode,
             FormattedCode = snap.FormattedCode,
             HostTicket = snap.HostTicket,

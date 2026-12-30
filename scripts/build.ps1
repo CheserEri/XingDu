@@ -67,9 +67,10 @@ function Build-NativeMedia {
 }
 
 $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
+if ($dotnet -and -not (& $dotnet.Source --list-sdks 2>$null)) { $dotnet = $null }
 if (-not $dotnet) {
     $localDotnet = Join-Path $env:USERPROFILE ".dotnet\dotnet.exe"
-    if (Test-Path -LiteralPath $localDotnet) { $dotnet = $localDotnet } else { throw "未找到 dotnet SDK，请先安装 .NET 8 SDK。" }
+    if ((Test-Path -LiteralPath $localDotnet) -and (& $localDotnet --list-sdks 2>$null)) { $dotnet = $localDotnet } else { throw "未找到 dotnet SDK，请先安装 .NET 8 SDK。" }
 }
 
 Build-NativeMedia
@@ -88,7 +89,8 @@ if ($Installer) {
     if (-not $iscc) {
         $candidates = @(
             (Join-Path $pf86 "Inno Setup 6\ISCC.exe"),
-            (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe")
+            (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
+            (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
         )
         $found = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
         if ($found) { $iscc = $found }

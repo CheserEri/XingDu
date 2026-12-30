@@ -2204,12 +2204,17 @@ public sealed class AppState : ObservableBase, IDisposable
         _accountSyncInFlight = true;
         try
         {
-            var snap = HostBridge.GetIdentitySnapshot();
-            if (snap != null)
+            // 服务模式激活时，对外广播/监听的被控端是服务宿主（SYSTEM），账号上报必须使用它的身份，
+            // 否则账号设备码与局域网发现里广播的设备码不一致，对方按设备码连接会找不到设备。
+            if (!IsServiceModeActive)
             {
-                if (!string.IsNullOrWhiteSpace(snap.DeviceId)) _myDeviceId = snap.DeviceId;
-                if (!string.IsNullOrWhiteSpace(snap.DeviceName)) _myDeviceName = snap.DeviceName;
-                if (!string.IsNullOrWhiteSpace(snap.DeviceCode)) MyRawDeviceCode = snap.DeviceCode;
+                var snap = HostBridge.GetIdentitySnapshot();
+                if (snap != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(snap.DeviceId)) _myDeviceId = snap.DeviceId;
+                    if (!string.IsNullOrWhiteSpace(snap.DeviceName)) _myDeviceName = snap.DeviceName;
+                    if (!string.IsNullOrWhiteSpace(snap.DeviceCode)) MyRawDeviceCode = snap.DeviceCode;
+                }
             }
             if (string.IsNullOrWhiteSpace(_myDeviceId))
             {
@@ -2608,6 +2613,10 @@ public sealed class AppState : ObservableBase, IDisposable
                 MyFormattedDeviceCode = st.FormattedCode;
             if (!string.IsNullOrEmpty(st.DeviceCode))
                 MyRawDeviceCode = st.DeviceCode;
+            if (!string.IsNullOrEmpty(st.DeviceId))
+                _myDeviceId = st.DeviceId;
+            if (!string.IsNullOrEmpty(st.DeviceName))
+                _myDeviceName = st.DeviceName;
             MyHostTicket = st.HostTicket ?? "";
 
             if (st.IsHostRunning && !string.IsNullOrEmpty(st.RawCoordStatus))

@@ -90,16 +90,19 @@ public static class XingDuServiceConstants
             return;
         }
 
-        string srcIdentity = Path.Combine(userDir, "identity.json");
-        string dstIdentity = Path.Combine(ProgramDataConfigDir, "identity.json");
-        if (!File.Exists(dstIdentity) && File.Exists(srcIdentity))
+        foreach (string idName in new[] { "identity.json", "engine-identity.json" })
         {
-            try
+            string srcIdentity = Path.Combine(userDir, idName);
+            string dstIdentity = Path.Combine(ProgramDataConfigDir, idName);
+            if (!File.Exists(dstIdentity) && File.Exists(srcIdentity))
             {
-                File.Copy(srcIdentity, dstIdentity, overwrite: false);
-            }
-            catch
-            {
+                try
+                {
+                    File.Copy(srcIdentity, dstIdentity, overwrite: false);
+                }
+                catch
+                {
+                }
             }
         }
 
@@ -265,6 +268,8 @@ public sealed class ServiceHostStatusDto
     [JsonPropertyName("host_port")] public ushort HostPort { get; set; } = 39481;
     [JsonPropertyName("host_pin")] public string HostPin { get; set; } = "";
     [JsonPropertyName("auto_start_host")] public bool AutoStartHost { get; set; } = true;
+    [JsonPropertyName("device_id")] public string DeviceId { get; set; } = "";
+    [JsonPropertyName("device_name")] public string DeviceName { get; set; } = "";
     [JsonPropertyName("device_code")] public string DeviceCode { get; set; } = "";
     [JsonPropertyName("formatted_code")] public string FormattedCode { get; set; } = "--- --- ---";
     [JsonPropertyName("host_ticket")] public string HostTicket { get; set; } = "";
