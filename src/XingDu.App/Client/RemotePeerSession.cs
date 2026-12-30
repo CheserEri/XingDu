@@ -33,7 +33,12 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
     public string Alias
     {
         get => _alias;
-        set => SetField(ref _alias, value);
+        set
+        {
+            if (!SetField(ref _alias, value)) return;
+            foreach (var win in _proxyWindows.Values)
+                win.SetSessionDeviceName(value);
+        }
     }
 
     private string _target;
@@ -69,6 +74,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
     public bool IsConnecting => Phase == RemoteSessionPhase.Connecting;
     public bool IsError => Phase == RemoteSessionPhase.Error;
     public DateTime? ConnectingStartedAtUtc { get; private set; }
+    public DateTime? ConnectedAtUtc { get; private set; }
     public int ElapsedConnectingSeconds => ConnectingStartedAtUtc.HasValue
         ? Math.Max(0, (int)(DateTime.UtcNow - ConnectingStartedAtUtc.Value).TotalSeconds)
         : 0;
@@ -525,6 +531,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
                     if (string.IsNullOrEmpty(rawName)) rawName = Alias;
                     RemoteHostName = rawName;
                     ConnectingStartedAtUtc = null;
+                    ConnectedAtUtc = DateTime.UtcNow;
                     ErrorMessage = "";
                     _hevcWarnLoggedThisSession = false;
                     Phase = RemoteSessionPhase.Connected;
@@ -555,6 +562,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
                         : L10n.TranslateCoreMessage(rawReason);
                     CleanupSessionWindows();
                     ConnectingStartedAtUtc = null;
+                    ConnectedAtUtc = null;
                     ErrorMessage = reason;
                     Phase = RemoteSessionPhase.Error;
                     if (isAuthFailure)
@@ -565,6 +573,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
                 {
                     CleanupSessionWindows();
                     ConnectingStartedAtUtc = null;
+                    ConnectedAtUtc = null;
                     _lastLinkTier = null;
                     _lastLinkRttMs = 0;
                     Phase = RemoteSessionPhase.Idle;
@@ -605,7 +614,10 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
                         VideoRouter.SetWanJitterMode(tier != StreamNetworkTier.Lan);
                         bool unlimitedAvailable = LanUnlimitedQualityEnabled && tier != StreamNetworkTier.WanRelay;
                         foreach (var win in _proxyWindows.Values)
+                        {
                             win.SetLanUnlimitedAvailable(unlimitedAvailable);
+                            win.SetLinkStats(tier, rtt, evt.LinkTransport);
+                        }
                         if (tier == StreamNetworkTier.WanRelay && QualityMode == StreamQualityModes.LanUnlimited)
                             ApplyStreamQuality(1u, PreferHevc);
                         LinkBadge = tier.RouteLabel(evt.LinkTransport, rtt);
@@ -910,6 +922,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
         Bridge.Disconnect();
         CleanupSessionWindows();
         ConnectingStartedAtUtc = null;
+        ConnectedAtUtc = null;
         _lastLinkTier = null;
         _lastLinkRttMs = 0;
         Phase = RemoteSessionPhase.Idle;
@@ -946,6 +959,26 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
 
         Bridge.StartRemoteSession(app.BundleId, 0);
         OnStatusLog?.Invoke(L10n.F("sess.log_opening_app", Alias, app.Name));
+    }
+
+    public void FocusOrOpenFullDesktop()
+    {
+        if (_proxyWindows.TryGetValue(MultiWindowCaptureManager.FullDesktopWindowId, out var pw))
+        {
+            if (!pw.IsVisible)
+                pw.Show();
+            if (pw.WindowState == WindowState.Minimized)
+                pw.WindowState = WindowState.Normal;
+            pw.Activate();
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(pw).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                Win32Interop.ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                Win32Interop.SetForegroundWindow(hwnd);
+            }
+            return;
+        }
+        OpenFullDesktop();
     }
 
     public void OpenFullDesktop()
@@ -1219,6 +1252,9 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
             pw.ShowHevcUnsupportedNotice();
 
         pw.SetDebugHudVisible(_showDebugHud);
+        pw.SetSessionDeviceName(Alias);
+        pw.SetSessionClock(ConnectedAtUtc ?? DateTime.UtcNow);
+        pw.SetLinkStats(_lastLinkTier, _lastLinkRttMs, _lastTransport);
         pw.SetLinkBadge(LinkBadge);
         pw.SetAudioMuted(_isAudioMuted);
         pw.SetQualityMode(QualityMode);

@@ -1062,7 +1062,7 @@ public partial class MainWindow : Window
         chkMuteHost.Checked += (_, _) => { if (!refs.UpdatingUi) refs.Session.MuteHostSpeakers = true; };
         chkMuteHost.Unchecked += (_, _) => { if (!refs.UpdatingUi) refs.Session.MuteHostSpeakers = false; };
         btnRefresh.Click += (_, _) => refs.Session.RefreshApps();
-        btnDesk.Click += (_, _) => refs.Session.OpenFullDesktop();
+        btnDesk.Click += (_, _) => refs.Session.FocusOrOpenFullDesktop();
         btnDisc.Click += (_, _) => _state.DisconnectSession(refs.Session.Id);
 
         return refs;
@@ -2085,7 +2085,7 @@ public partial class MainWindow : Window
         }
         if (sess?.IsConnected == true)
         {
-            sess.OpenFullDesktop();
+            sess.FocusOrOpenFullDesktop();
             if (sess.RemoteApps.Count == 0)
                 sess.RefreshApps();
             return;
@@ -2177,8 +2177,7 @@ public partial class MainWindow : Window
             else
             {
                 sess.IsViewOnly = true;
-                if (sess.OpenWindowCount == 0)
-                    sess.OpenFullDesktop();
+                sess.FocusOrOpenFullDesktop();
             }
             return;
         }
@@ -2232,7 +2231,7 @@ public partial class MainWindow : Window
                 case PendingDetailAction.ViewOnly:
                 {
                     sess.IsViewOnly = true;
-                    sess.OpenFullDesktop();
+                    sess.FocusOrOpenFullDesktop();
                     break;
                 }
                 case PendingDetailAction.Reboot:

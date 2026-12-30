@@ -7,9 +7,11 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using Color = System.Windows.Media.Color;
 using WpfButton = System.Windows.Controls.Button;
 using WpfContextMenu = System.Windows.Controls.ContextMenu;
 using WpfMenuItem = System.Windows.Controls.MenuItem;
@@ -119,6 +121,17 @@ public partial class ProxyWindow : Window
     private CancellationTokenSource? _settleAspectCts;
     private DispatcherTimer? _hudIdleTimer;
     private VideoStreamTelemetry? _lastTelemetry;
+    private StreamNetworkTier? _linkTier;
+    private uint _linkRttMs;
+    private string _linkTransport = "";
+    private string _deviceName = "";
+    private string _windowTitle = "";
+    private DateTime _sessionStartedUtc = DateTime.UtcNow;
+    private DispatcherTimer? _sessionTimer;
+    private bool _desiredWinKeysVisible;
+    private bool _desiredCloseRemoteVisible;
+    private bool _desiredHostScreenVisible;
+    private long _lastSessionInfoClosedMs;
 
     private bool _isLeftMouseDown;
     private bool _didStartLocalDragOut;
@@ -169,6 +182,23 @@ public partial class ProxyWindow : Window
 
         InitializeComponent();
 
+        try
+        {
+            SessionBrandIcon.Source = new BitmapImage(new Uri("pack://application:,,,/Resources/UuBrandLogo.png", UriKind.Absolute));
+        }
+        catch { }
+
+        _sessionTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _sessionTimer.Tick += (_, _) =>
+        {
+            UpdateSessionTimer();
+            if (SessionInfoPopup.IsOpen)
+                RefreshSessionInfoPopup();
+        };
+        _sessionTimer.Start();
+        UpdateSessionTimer();
+        UpdateSignalBars();
+
         // HighQuality (Fant) scaling is GPU shader work on Tier 2, but becomes an expensive CPU raster pass
         // on Tier 0 (e.g. RDP / basic display adapter) where it stalls the UI Dispatcher carrying keystrokes.
         ApplyVideoScalingMode();
@@ -203,6 +233,8 @@ public partial class ProxyWindow : Window
                 _lastTelemetry = snap;
                 if (_isDebugHudEnabled && !IsFloatingPopover)
                     UpdateHudDisplay(snap, isIdle: false);
+                if (SessionInfoPopup.IsOpen)
+                    RefreshSessionInfoPopup();
                 OnTelemetry?.Invoke(snap);
             });
         };
@@ -241,9 +273,11 @@ public partial class ProxyWindow : Window
         {
             ApplyVideoScalingMode();
             ReportDisplayLongEdge();
+            UpdateTopBarResponsiveLayout();
         };
         StateChanged += (_, _) =>
         {
+            UpdateMaximizeButtonVisual();
             if (IsFloatingPopover) return;
             if (WindowState == WindowState.Minimized)
                 _detachedBarWindow?.Hide();
@@ -265,6 +299,9 @@ public partial class ProxyWindow : Window
             }
             TeardownDetachedBar();
             _hudIdleTimer?.Stop();
+            _sessionTimer?.Stop();
+            _sessionTimer = null;
+            SessionInfoPopup.IsOpen = false;
             _settleAspectCts?.Cancel();
             if (!_isClosingProgrammatically && _currentWindowId != 0)
                 OnWindowClosedByUser?.Invoke(_currentWindowId);
@@ -556,13 +593,15 @@ public partial class ProxyWindow : Window
 
     public void RefreshLocalizedUi()
     {
-        bool isDesktop = _currentWindowId == MultiWindowCaptureManager.FullDesktopWindowId;
-        CloseStreamBtn.Content = isDesktop ? L10n.T("proxy.exit_desktop") : L10n.T("proxy.close_stream");
         MuteAudioBtn.ToolTip = _isAudioMuted ? L10n.T("proxy.audio_muted_tip") : L10n.T("proxy.audio_on_tip");
         DockToggleBtn.ToolTip = L10n.T("proxy.dock_bar_above_tip");
         if (ViewOnlyBadgeText != null)
             ViewOnlyBadgeText.Text = L10n.T("proxy.view_only");
+        UpdateTopBarLabels();
+        UpdateSignalBars();
         UpdateQualityButtonVisuals();
+        UpdateSessionTimer();
+        RefreshSessionInfoPopup();
         SyncDetachedBarContent();
         if (!IsFloatingPopover)
             WindowTaskbarInfo.Description = string.IsNullOrWhiteSpace(_lastBadgeText) ? Title : L10n.F("proxy.unread_desc", Title, _lastBadgeText);
@@ -573,16 +612,237 @@ public partial class ProxyWindow : Window
     public void UpdateWindowTitle(string title)
     {
         string clean = string.IsNullOrWhiteSpace(title) ? L10n.T("proxy.default_title") : title.Trim();
+        _windowTitle = clean;
         Title = clean;
-        HoverTitleText.Text = clean;
+        UpdateTopBarLabels();
         if (_detachedTitleText != null)
             _detachedTitleText.Text = clean;
+        RefreshSessionInfoPopup();
     }
 
     public void UpdateTaskbarIcon(ImageSource? icon)
     {
         if (icon != null && !IsFloatingPopover)
+        {
             Icon = icon;
+            UpdateTopBarLabels();
+        }
+    }
+
+    public void SetSessionDeviceName(string? name)
+    {
+        string clean = (name ?? "").Trim();
+        if (string.Equals(clean, _deviceName, StringComparison.Ordinal))
+            return;
+        _deviceName = clean;
+        UpdateTopBarLabels();
+        RefreshSessionInfoPopup();
+        SyncDetachedBarContent();
+    }
+
+    public void SetSessionClock(DateTime startedUtc)
+    {
+        _sessionStartedUtc = startedUtc.ToUniversalTime();
+        UpdateSessionTimer();
+        if (SessionInfoPopup.IsOpen)
+            RefreshSessionInfoPopup();
+    }
+
+    public void SetLinkStats(StreamNetworkTier? tier, uint rttMs, string? transport)
+    {
+        _linkTier = tier;
+        _linkRttMs = rttMs;
+        _linkTransport = transport ?? "";
+        UpdateSignalBars();
+        if (SessionInfoPopup.IsOpen)
+            RefreshSessionInfoPopup();
+    }
+
+    private bool IsDesktopRemoteWindow => _currentWindowId == MultiWindowCaptureManager.FullDesktopWindowId;
+
+    private void UpdateTopBarLabels()
+    {
+        if (DeviceNameText == null) return;
+        DeviceNameText.Text = string.IsNullOrWhiteSpace(_deviceName) ? _windowTitle : _deviceName;
+        bool desktop = IsDesktopRemoteWindow;
+        TabDesktopGlyph.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
+        TabAppIcon.Visibility = !desktop && Icon != null ? Visibility.Visible : Visibility.Collapsed;
+        if (!desktop && Icon != null)
+            TabAppIcon.Source = Icon;
+        ScreenTabText.Text = desktop
+            ? L10n.T("proxy.screen_tab_default")
+            : (string.IsNullOrWhiteSpace(_windowTitle) ? L10n.T("proxy.default_title") : _windowTitle);
+        ScreenTabCloseBtn.ToolTip = L10n.T("proxy.close_stream_tip");
+        CloseWindowBtn.ToolTip = L10n.T("proxy.close_window_tip");
+        MinimizeBtn.ToolTip = L10n.T("proxy.minimize_tip");
+        SessionInfoBtn.ToolTip = L10n.T("proxy.device_tab_tip");
+        UpdateMaximizeButtonVisual();
+    }
+
+    private void UpdateTopBarResponsiveLayout()
+    {
+        if (HoverTitlebarPill == null) return;
+        double w = ActualWidth > 0 ? ActualWidth : Width;
+        if (double.IsNaN(w) || w <= 0) w = 960;
+        bool roomy = w >= 720;
+        bool medium = w >= 600;
+        bool compact = w >= 460;
+        CloseRemoteBtn.Visibility = _desiredCloseRemoteVisible && compact ? Visibility.Visible : Visibility.Collapsed;
+        WinKeysBtn.Visibility = _desiredWinKeysVisible && medium ? Visibility.Visible : Visibility.Collapsed;
+        QualityBtn.Visibility = roomy ? Visibility.Visible : Visibility.Collapsed;
+        MuteAudioBtn.Visibility = medium ? Visibility.Visible : Visibility.Collapsed;
+        DockToggleBtn.Visibility = roomy ? Visibility.Visible : Visibility.Collapsed;
+        HostScreenBtn.Visibility = _desiredHostScreenVisible && medium ? Visibility.Visible : Visibility.Collapsed;
+        SignalTimerBtn.Visibility = w >= 390 ? Visibility.Visible : Visibility.Collapsed;
+        DeviceNameText.MaxWidth = w < 520 ? 72 : 170;
+        double rightReserve = 96 + (w >= 390 ? 90 : 0);
+        double available = Math.Max(48, w - 106 - rightReserve);
+        ScreenTabText.MaxWidth = Math.Clamp(available, 48, 190);
+    }
+
+    private void UpdateSessionTimer()
+    {
+        if (SessionTimerText == null) return;
+        var elapsed = DateTime.UtcNow - _sessionStartedUtc;
+        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+        string text = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+        if (!string.Equals(SessionTimerText.Text, text, StringComparison.Ordinal))
+            SessionTimerText.Text = text;
+    }
+
+    private void UpdateSignalBars()
+    {
+        if (SignalBar1 == null) return;
+        bool hasLink = _linkTier != null;
+        int bars = 0;
+        var onColor = Color.FromRgb(0x22, 0xC5, 0x5E);
+        if (hasLink)
+        {
+            if (_linkTier == StreamNetworkTier.WanRelay)
+            {
+                bars = 2;
+                onColor = Color.FromRgb(0xF5, 0x9E, 0x0B);
+            }
+            else if (_linkRttMs <= 0 || _linkRttMs <= 45)
+                bars = 4;
+            else if (_linkRttMs <= 90)
+                bars = 3;
+            else if (_linkRttMs <= 160)
+            {
+                bars = 2;
+                onColor = Color.FromRgb(0xF5, 0x9E, 0x0B);
+            }
+            else
+            {
+                bars = 1;
+                onColor = Color.FromRgb(0xEF, 0x44, 0x44);
+            }
+        }
+        var off = new SolidColorBrush(Color.FromRgb(0xC9, 0xCD, 0xD4));
+        var on = new SolidColorBrush(onColor);
+        SignalBar1.Background = bars >= 1 ? on : off;
+        SignalBar2.Background = bars >= 2 ? on : off;
+        SignalBar3.Background = bars >= 3 ? on : off;
+        SignalBar4.Background = bars >= 4 ? on : off;
+        string tip = string.IsNullOrWhiteSpace(_linkBadge)
+            ? L10n.T("proxy.session_info_tip")
+            : $"{_linkBadge}\n{L10n.T("proxy.session_info_tip")}";
+        SignalTimerBtn.ToolTip = tip;
+    }
+
+    private void RefreshSessionInfoPopup()
+    {
+        if (!SessionInfoPopup.IsOpen || InfoDeviceTitle == null) return;
+        InfoDeviceTitle.Text = string.IsNullOrWhiteSpace(_deviceName) ? _windowTitle : _deviceName;
+        InfoConnectedText.Text = L10n.T("proxy.info_connected");
+        InfoDurationText.Text = SessionTimerText.Text;
+        string placeholder = L10n.T("proxy.info_placeholder");
+        InfoRouteText.Text = string.IsNullOrWhiteSpace(_linkBadge) ? placeholder : _linkBadge;
+        InfoQualityText.Text = QualityModeShortLabel(_qualityMode);
+        InfoQualityText.ToolTip = QualityModeDetailLabel(_qualityMode);
+        var tel = _lastTelemetry;
+        if (tel == null)
+        {
+            InfoCodecText.Text = placeholder;
+            InfoFpsText.Text = placeholder;
+            InfoBitrateText.Text = placeholder;
+            InfoResolutionText.Text = placeholder;
+            InfoDecodeText.Text = placeholder;
+            return;
+        }
+        bool idle = IsTelemetryIdle(tel);
+        InfoCodecText.Text = tel.IsHardwareDecode
+            ? L10n.F("proxy.info_codec_hw", tel.CodecName)
+            : L10n.F("proxy.info_codec_sw", tel.CodecName);
+        int hostFps = tel.HostFps > 0 ? tel.HostFps : tel.Fps;
+        InfoFpsText.Text = idle
+            ? L10n.T("proxy.hud_idle_fps")
+            : (hostFps == tel.Fps ? $"{tel.Fps} fps" : $"{tel.Fps} fps / {hostFps} fps");
+        InfoBitrateText.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F2} Mbps", idle ? 0.0 : tel.BitrateMbps);
+        InfoResolutionText.Text = $"{tel.EncodedWidth}×{tel.EncodedHeight}";
+        InfoDecodeText.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F1} ms", tel.AvgDecodeMs);
+    }
+
+    private void SessionInfoBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement anchor)
+            OpenSessionInfoPopup(anchor);
+    }
+
+    private void SignalTimerBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement anchor)
+            OpenSessionInfoPopup(anchor);
+    }
+
+    private void OpenSessionInfoPopup(FrameworkElement anchor)
+    {
+        if (SessionInfoPopup.IsOpen)
+        {
+            SessionInfoPopup.IsOpen = false;
+            return;
+        }
+        if (Environment.TickCount64 - _lastSessionInfoClosedMs < 220)
+            return;
+        SessionInfoPopup.PlacementTarget = anchor;
+        _openPillMenuCount++;
+        void OnClosed(object? s, EventArgs args)
+        {
+            SessionInfoPopup.Closed -= OnClosed;
+            _lastSessionInfoClosedMs = Environment.TickCount64;
+            _openPillMenuCount = Math.Max(0, _openPillMenuCount - 1);
+            if (_openPillMenuCount == 0 && !IsFloatingPopover && !_isTitlebarDetached && !_isDraggingCapsuleMove && !HoverTitlebarPill.IsMouseOver)
+            {
+                var pt = System.Windows.Input.Mouse.GetPosition(RootContainer);
+                bool insideTopBand = RootContainer.IsMouseOver && pt.Y >= 0 && pt.Y <= 40.0;
+                if (!insideTopBand)
+                    HoverTitlebarPill.Visibility = Visibility.Collapsed;
+            }
+            FocusInputSurface();
+        }
+        SessionInfoPopup.Closed += OnClosed;
+        SessionInfoPopup.IsOpen = true;
+        RefreshSessionInfoPopup();
+    }
+
+    private void MinimizeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsFloatingPopover) return;
+        WindowState = WindowState.Minimized;
+    }
+
+    private void MaximizeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsFloatingPopover) return;
+        ToggleCapsuleMaximize(proportional: false);
+    }
+
+    private void UpdateMaximizeButtonVisual()
+    {
+        if (MaximizeBtn == null) return;
+        bool maximized = WindowState == WindowState.Maximized || _capsuleMaximizeSnapshot.HasValue;
+        MaximizeBtn.Content = maximized ? "\uE923" : "\uE922";
+        MaximizeBtn.ToolTip = L10n.T(maximized ? "proxy.restore_tip" : "proxy.maximize_tip");
     }
 
     public void UpdateTaskbarBadge(string? badgeText)
@@ -700,10 +960,11 @@ public partial class ProxyWindow : Window
             _capsuleMaximizeSnapshot = null;
         }
         bool isDesktop = windowId == MultiWindowCaptureManager.FullDesktopWindowId;
-        bool showWinKeys = isDesktop && string.Equals(_remoteHostOs, "windows", StringComparison.OrdinalIgnoreCase);
-        CloseRemoteBtn.Visibility = isDesktop ? Visibility.Collapsed : Visibility.Visible;
-        WinKeysBtn.Visibility = showWinKeys ? Visibility.Visible : Visibility.Collapsed;
-        CloseStreamBtn.Content = isDesktop ? L10n.T("proxy.exit_desktop") : L10n.T("proxy.close_stream");
+        _desiredWinKeysVisible = isDesktop && string.Equals(_remoteHostOs, "windows", StringComparison.OrdinalIgnoreCase);
+        _desiredCloseRemoteVisible = !isDesktop;
+        UpdateTopBarLabels();
+        UpdateTopBarResponsiveLayout();
+        UpdateMaximizeButtonVisual();
         SyncDetachedBarContent();
 
         double logW = Math.Max(50.0, reportedWidth / 2.0);
@@ -970,6 +1231,9 @@ public partial class ProxyWindow : Window
         if (string.Equals(_linkBadge, normalized, StringComparison.Ordinal))
             return;
         _linkBadge = normalized;
+        UpdateSignalBars();
+        if (SessionInfoPopup.IsOpen)
+            RefreshSessionInfoPopup();
         if (_isDebugHudEnabled && !IsFloatingPopover)
             RefreshDebugHudContent();
     }
@@ -1165,9 +1429,9 @@ public partial class ProxyWindow : Window
 
         if (!IsFloatingPopover && !_isTitlebarDetached)
         {
-            if (local.Y <= 34.0 && !_isLeftMouseDown)
+            if (local.Y <= 36.0 && !_isLeftMouseDown)
                 HoverTitlebarPill.Visibility = Visibility.Visible;
-            else if (local.Y > 42.0 && !HoverTitlebarPill.IsMouseOver && !_isDraggingCapsuleMove && _openPillMenuCount == 0)
+            else if (local.Y > 44.0 && !HoverTitlebarPill.IsMouseOver && !_isDraggingCapsuleMove && _openPillMenuCount == 0)
                 HoverTitlebarPill.Visibility = Visibility.Collapsed;
         }
 
@@ -1805,6 +2069,7 @@ public partial class ProxyWindow : Window
         {
             WindowState = WindowState.Normal;
             _capsuleMaximizeSnapshot = null;
+            UpdateMaximizeButtonVisual();
             RepositionDetachedBar();
             ReportDisplayLongEdge();
             FocusInputSurface();
@@ -1816,6 +2081,7 @@ public partial class ProxyWindow : Window
         if (_capsuleMaximizeSnapshot is { } snapshot)
         {
             _capsuleMaximizeSnapshot = null;
+            UpdateMaximizeButtonVisual();
             double restoreW = Math.Min(snapshot.RestoreBounds.Width, work.Width);
             double restoreH = Math.Min(snapshot.RestoreBounds.Height, work.Height);
             double restoreX = Math.Clamp(snapshot.RestoreBounds.Left, work.Left, Math.Max(work.Left, work.Right - restoreW));
@@ -1870,6 +2136,7 @@ public partial class ProxyWindow : Window
             useProportionalFit,
             new Rect(Left, Top, targetW, targetH)
         );
+        UpdateMaximizeButtonVisual();
 
         if (!useProportionalFit && !isFullDesktop)
         {
@@ -1955,7 +2222,7 @@ public partial class ProxyWindow : Window
         if (!IsFloatingPopover && !_isTitlebarDetached && _openPillMenuCount == 0 && !HoverTitlebarPill.IsMouseOver)
         {
             var pt = System.Windows.Input.Mouse.GetPosition(RootContainer);
-            bool insideTopBand = RootContainer.IsMouseOver && pt.Y >= 0 && pt.Y <= 38.0;
+            bool insideTopBand = RootContainer.IsMouseOver && pt.Y >= 0 && pt.Y <= 40.0;
             if (!insideTopBand)
                 HoverTitlebarPill.Visibility = Visibility.Collapsed;
         }
@@ -2009,7 +2276,7 @@ public partial class ProxyWindow : Window
                 !HoverTitlebarPill.IsMouseOver)
             {
                 var pt = System.Windows.Input.Mouse.GetPosition(RootContainer);
-                bool insideTopBand = RootContainer.IsMouseOver && pt.Y >= 0 && pt.Y <= 38.0;
+                bool insideTopBand = RootContainer.IsMouseOver && pt.Y >= 0 && pt.Y <= 40.0;
                 if (!insideTopBand)
                     HoverTitlebarPill.Visibility = Visibility.Collapsed;
             }
@@ -2093,7 +2360,8 @@ public partial class ProxyWindow : Window
             {
                 Padding = new Thickness(9, 3, 9, 3),
                 FontSize = 11,
-                Style = (Style)FindResource("DarkDangerCapsuleButtonStyle")
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)),
+                Style = (Style)FindResource("LightTopBarButtonStyle")
             };
             _detachedCloseRemoteBtn.Click += CloseRemoteBtn_Click;
             Grid.SetColumn(_detachedCloseRemoteBtn, 0);
@@ -2103,8 +2371,8 @@ public partial class ProxyWindow : Window
             {
                 Padding = new Thickness(8, 3, 8, 3),
                 FontSize = 11,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
-                Style = (Style)FindResource("DarkCapsuleButtonStyle"),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x1D, 0x21, 0x29)),
+                Style = (Style)FindResource("LightTopBarButtonStyle"),
                 Visibility = Visibility.Collapsed
             };
             _detachedWinKeysBtn.Click += WinKeysBtn_Click;
@@ -2113,7 +2381,7 @@ public partial class ProxyWindow : Window
 
             _detachedTitleText = new TextBlock
             {
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 244, 245)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x1D, 0x21, 0x29)),
                 FontSize = 11.5,
                 FontWeight = FontWeights.Medium,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -2128,7 +2396,7 @@ public partial class ProxyWindow : Window
             var downChevron = new System.Windows.Shapes.Path
             {
                 Data = Geometry.Parse("M 1,2.5 L 5,6.5 L 9,2.5 M 1,6.5 L 5,10.5 L 9,6.5"),
-                Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 165, 250)),
+                Stroke = new SolidColorBrush(Color.FromRgb(0x4E, 0x59, 0x69)),
                 StrokeThickness = 1.6,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
@@ -2142,7 +2410,7 @@ public partial class ProxyWindow : Window
                 Content = downChevron,
                 Padding = new Thickness(6, 3, 6, 3),
                 Margin = new Thickness(0, 0, 4, 0),
-                Style = (Style)FindResource("DarkCapsuleButtonStyle")
+                Style = (Style)FindResource("LightTopBarButtonStyle")
             };
             _detachedDockBtn.Click += (_, _) => SetTitlebarDetached(false);
             Grid.SetColumn(_detachedDockBtn, 2);
@@ -2153,7 +2421,7 @@ public partial class ProxyWindow : Window
                 Padding = new Thickness(7, 3, 7, 3),
                 Margin = new Thickness(0, 0, 4, 0),
                 FontSize = 11,
-                Style = (Style)FindResource("DarkCapsuleButtonStyle")
+                Style = (Style)FindResource("LightTopBarButtonStyle")
             };
             _detachedQualityBtn.Click += QualityBtn_Click;
             Grid.SetColumn(_detachedQualityBtn, 3);
@@ -2165,7 +2433,7 @@ public partial class ProxyWindow : Window
                 Margin = new Thickness(0, 0, 4, 0),
                 FontSize = 11,
                 Visibility = Visibility.Collapsed,
-                Style = (Style)FindResource("DarkCapsuleButtonStyle")
+                Style = (Style)FindResource("LightTopBarButtonStyle")
             };
             _detachedHostScreenBtn.Click += HostScreenBtn_Click;
             Grid.SetColumn(_detachedHostScreenBtn, 4);
@@ -2176,7 +2444,7 @@ public partial class ProxyWindow : Window
                 Padding = new Thickness(7, 3, 7, 3),
                 Margin = new Thickness(0, 0, 5, 0),
                 FontSize = 11,
-                Style = (Style)FindResource("DarkCapsuleButtonStyle")
+                Style = (Style)FindResource("LightTopBarButtonStyle")
             };
             _detachedMuteBtn.Click += MuteAudioBtn_Click;
             Grid.SetColumn(_detachedMuteBtn, 5);
@@ -2186,8 +2454,8 @@ public partial class ProxyWindow : Window
             {
                 Padding = new Thickness(9, 3, 9, 3),
                 FontSize = 11,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 213, 225)),
-                Style = (Style)FindResource("DarkCapsuleButtonStyle")
+                Foreground = new SolidColorBrush(Color.FromRgb(0x1D, 0x21, 0x29)),
+                Style = (Style)FindResource("LightTopBarButtonStyle")
             };
             _detachedCloseStreamBtn.Click += CloseStreamBtn_Click;
             Grid.SetColumn(_detachedCloseStreamBtn, 6);
@@ -2197,8 +2465,8 @@ public partial class ProxyWindow : Window
             {
                 Height = 30,
                 CornerRadius = new CornerRadius(15),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(228, 24, 24, 27)),
-                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(64, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromRgb(0xF2, 0xF3, 0xF5)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xDD, 0xE1, 0xE6)),
                 BorderThickness = new Thickness(1),
                 Child = barGrid
             };
@@ -2267,8 +2535,8 @@ public partial class ProxyWindow : Window
             string qLabel = QualityModeShortLabel(_qualityMode);
             _detachedQualityBtn.Content = $"{qLabel} ▾";
             _detachedQualityBtn.Foreground = _qualityMode is 1 or StreamQualityModes.Locked or StreamQualityModes.LanUnlimited
-                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 165, 250))
-                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240));
+                ? new SolidColorBrush(Color.FromRgb(0x3A, 0x7B, 0xFC))
+                : new SolidColorBrush(Color.FromRgb(0x1D, 0x21, 0x29));
             _detachedQualityBtn.ToolTip = L10n.F("proxy.quality_btn_tip", qLabel, QualityModeDetailLabel(_qualityMode));
         }
         if (_detachedHostScreenBtn != null)
@@ -2277,8 +2545,8 @@ public partial class ProxyWindow : Window
         {
             _detachedMuteBtn.Content = _isAudioMuted ? "🔇" : "🔊";
             _detachedMuteBtn.Foreground = _isAudioMuted
-                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184))
-                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(74, 222, 128));
+                ? new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C))
+                : new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
             _detachedMuteBtn.ToolTip = _isAudioMuted ? L10n.T("proxy.audio_muted_tip") : L10n.T("proxy.audio_on_tip");
         }
         if (_detachedCloseStreamBtn != null)
@@ -2436,8 +2704,8 @@ public partial class ProxyWindow : Window
         _isAudioMuted = muted;
         MuteAudioBtn.Content = muted ? "🔇" : "🔊";
         MuteAudioBtn.Foreground = muted
-            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184))
-            : new SolidColorBrush(System.Windows.Media.Color.FromRgb(74, 222, 128));
+            ? new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C))
+            : new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
         MuteAudioBtn.ToolTip = muted ? L10n.T("proxy.audio_muted_tip") : L10n.T("proxy.audio_on_tip");
         SyncDetachedBarContent();
     }
@@ -2471,8 +2739,8 @@ public partial class ProxyWindow : Window
         string qLabel = QualityModeShortLabel(_qualityMode);
         QualityBtn.Content = $"{qLabel} ▾";
         QualityBtn.Foreground = _qualityMode is 1 or StreamQualityModes.Locked or StreamQualityModes.LanUnlimited
-            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 165, 250))
-            : new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240));
+            ? new SolidColorBrush(Color.FromRgb(0x3A, 0x7B, 0xFC))
+            : new SolidColorBrush(Color.FromRgb(0x1D, 0x21, 0x29));
         QualityBtn.ToolTip = L10n.F("proxy.quality_btn_tip", qLabel, QualityModeDetailLabel(_qualityMode));
     }
 
@@ -2522,8 +2790,8 @@ public partial class ProxyWindow : Window
     {
         _remoteHostOs = (os ?? "").Trim().ToLowerInvariant();
         bool isDesktop = _currentWindowId == MultiWindowCaptureManager.FullDesktopWindowId;
-        bool showWinKeys = isDesktop && string.Equals(_remoteHostOs, "windows", StringComparison.OrdinalIgnoreCase);
-        WinKeysBtn.Visibility = showWinKeys ? Visibility.Visible : Visibility.Collapsed;
+        _desiredWinKeysVisible = isDesktop && string.Equals(_remoteHostOs, "windows", StringComparison.OrdinalIgnoreCase);
+        UpdateTopBarResponsiveLayout();
         ApplyHostScreenButtonStyle(HostScreenBtn);
         SyncDetachedBarContent();
     }
@@ -2538,35 +2806,39 @@ public partial class ProxyWindow : Window
     private void ApplyHostScreenButtonStyle(WpfButton btn)
     {
         bool show = string.Equals(_remoteHostOs, "android", StringComparison.OrdinalIgnoreCase) && _hostScreenPower.Supported;
-        btn.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _desiredHostScreenVisible = show;
+        if (ReferenceEquals(btn, HostScreenBtn))
+            UpdateTopBarResponsiveLayout();
+        else
+            btn.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
 
         if (_hostScreenPower.ScreenOffActive)
         {
             btn.Content = "🌙";
             btn.Opacity = 1.0;
-            btn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 146, 60));
+            btn.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
             btn.ToolTip = L10n.T("proxy.phone_screen_wake_tip");
         }
         else if (!_hostScreenPower.PhysicalLan)
         {
             btn.Content = "📱";
             btn.Opacity = 0.45;
-            btn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+            btn.Foreground = new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C));
             btn.ToolTip = L10n.T("proxy.phone_screen_off_lan_only_tip");
         }
         else if (!_hostScreenPower.AllowedByHost)
         {
             btn.Content = "📱";
             btn.Opacity = 0.45;
-            btn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+            btn.Foreground = new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C));
             btn.ToolTip = L10n.T("proxy.phone_screen_off_disabled_host_tip");
         }
         else
         {
             btn.Content = "📱";
             btn.Opacity = 1.0;
-            btn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 213, 225));
+            btn.Foreground = new SolidColorBrush(Color.FromRgb(0x4E, 0x59, 0x69));
             btn.ToolTip = L10n.T("proxy.phone_screen_off_tip");
         }
     }
