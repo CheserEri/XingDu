@@ -369,7 +369,7 @@ internal static class L10nStrings_ja
         ["host.cat_wechat"] = "WeChat",
         ["host.notif_unread"] = "新しいメッセージ（未読: {0}）",
         ["client.notif_default"] = "新しいメッセージ",
-        ["video.hevc_missing"] = "HEVC ビデオ拡張機能が見つかりません。Microsoft Store からインストールするか、H.264 に切り替えてください。",
+        ["video.hevc_missing"] = "HEVC デコードを利用できません。H.264 に自動的に切り替えました",
         ["home.service_badge"] = "🛡 サービス",
         ["home.service_badge_tip"] = "XingDu は SYSTEM バックグラウンドサービスとして稼働中：起動時自動待機、ロック画面解除、UAC 操作に対応します。",
         ["sec.env_svc_running"] = "✅  バックグラウンドサービス (SYSTEM)：稼働中（起動時自動待機・ロック画面解除・UAC 操作に対応）",

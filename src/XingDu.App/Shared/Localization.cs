@@ -1485,7 +1485,7 @@ public static class L10n
         ["host.cat_wechat"] = ("微信", "微信", "WeChat"),
         ["host.notif_unread"] = ("收到新消息（当前未读: {0}）", "收到新訊息（目前未讀: {0}）", "New message (unread: {0})"),
         ["client.notif_default"] = ("收到新消息", "收到新訊息", "New message"),
-        ["video.hevc_missing"] = ("系统缺少 HEVC 解码器扩展，建议在 Microsoft Store 安装 HEVC 视频扩展或使用 H.264 链路", "系統缺少 HEVC 解碼器擴充功能，建議從 Microsoft Store 安裝 HEVC 視訊延伸模組或改用 H.264", "HEVC Video Extensions missing; install from Microsoft Store or switch to H.264"),
+        ["video.hevc_missing"] = ("HEVC 解码不可用，已自动切换 H.264", "HEVC 解碼不可用，已自動切換至 H.264", "HEVC decoding unavailable; switched to H.264 automatically"),
 
         // Windows Background Service Mode (SYSTEM / Lock Screen / UAC / Auto-Start)
         ["home.service_badge"] = ("🛡 系统服务", "🛡 系統服務", "🛡 Service"),

@@ -369,7 +369,7 @@ internal static class L10nStrings_ko
         ["host.cat_wechat"] = "WeChat",
         ["host.notif_unread"] = "새 메시지 (읽지 않음: {0})",
         ["client.notif_default"] = "새 메시지",
-        ["video.hevc_missing"] = "HEVC 비디오 확장이 없습니다. Microsoft Store에서 설치하거나 H.264로 전환하세요",
+        ["video.hevc_missing"] = "HEVC 디코딩을 사용할 수 없어 H.264로 자동 전환했습니다",
         ["home.service_badge"] = "🛡 서비스",
         ["home.service_badge_tip"] = "XingDu가 SYSTEM 백그라운드 서비스로 실행 중입니다: 부팅 자동 시작, 잠금 화면 해제 및 UAC 제어를 지원합니다.",
         ["sec.env_svc_running"] = "✅  백그라운드 시스템 서비스 (SYSTEM): 실행 중 (부팅 자동 시작, 잠금 화면 해제 및 UAC 지원)",

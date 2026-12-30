@@ -109,6 +109,9 @@ public static unsafe class XingDuNativeMethods
     public static extern int XingDu_decoder_is_d3d(IntPtr dec);
 
     [DllImport(MediaDll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int XingDu_decoder_is_ready(IntPtr dec);
+
+    [DllImport(MediaDll, CallingConvention = CallingConvention.Cdecl)]
     public static extern int XingDu_decoder_decode_d3d(
         IntPtr dec, byte* annexbData, int annexbLen, ulong timestampUs,
         out int outWidth, out int outHeight);

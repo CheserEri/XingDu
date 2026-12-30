@@ -218,8 +218,10 @@ public sealed class VideoDisplayRenderer : IDisposable
             IntPtr dec = XingDuNativeMethods.XingDu_decoder_create(2);
             if (dec != IntPtr.Zero)
             {
+                // 仅创建成功还不够：HEVC 解码器必须完成输入/输出类型协商（is_ready）才算真正可用，
+                // 否则会在收到首帧时才失败并触发一次多余的降级告警。
+                supported = XingDuNativeMethods.XingDu_decoder_is_ready(dec) != 0;
                 XingDuNativeMethods.XingDu_decoder_destroy(dec);
-                supported = true;
             }
         }
         catch

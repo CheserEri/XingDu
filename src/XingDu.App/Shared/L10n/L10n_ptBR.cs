@@ -369,7 +369,7 @@ internal static class L10nStrings_ptBR
         ["host.cat_wechat"] = "WeChat",
         ["host.notif_unread"] = "Nova mensagem (não lidas: {0})",
         ["client.notif_default"] = "Nova mensagem",
-        ["video.hevc_missing"] = "Extensões de Vídeo HEVC ausentes; instale pela Microsoft Store ou mude para H.264",
+        ["video.hevc_missing"] = "Decodificação HEVC indisponível; alternado automaticamente para H.264",
         ["home.service_badge"] = "🛡 Serviço",
         ["home.service_badge_tip"] = "O XingDu está rodando como serviço do sistema (SYSTEM): suporta inicialização automática, desbloqueio da tela de bloqueio e UAC.",
         ["sec.env_svc_running"] = "✅  Serviço de sistema (SYSTEM): Em execução (inicialização automática, desbloqueio de tela e UAC)",

@@ -369,7 +369,7 @@ internal static class L10nStrings_de
         ["host.cat_wechat"] = "WeChat",
         ["host.notif_unread"] = "Neue Nachricht (ungelesen: {0})",
         ["client.notif_default"] = "Neue Nachricht",
-        ["video.hevc_missing"] = "HEVC-Videoerweiterungen fehlen; aus dem Microsoft Store installieren oder zu H.264 wechseln",
+        ["video.hevc_missing"] = "HEVC-Dekodierung nicht verfügbar; automatisch auf H.264 umgeschaltet",
         ["home.service_badge"] = "🛡 Dienst",
         ["home.service_badge_tip"] = "XingDu läuft als SYSTEM-Hintergrunddienst: unterstützt Autostart beim Booten, Entsperren des Sperrbildschirms und UAC.",
         ["sec.env_svc_running"] = "✅  Hintergrund-Systemdienst (SYSTEM): Aktiv (Autostart, Sperrbildschirm-Entsperrung & UAC unterstützt)",

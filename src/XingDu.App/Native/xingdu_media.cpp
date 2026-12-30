@@ -1008,6 +1008,11 @@ XD_API int XingDu_decoder_is_d3d(void* dec) {
     return (d && d->d3dMode) ? 1 : 0;
 }
 
+XD_API int XingDu_decoder_is_ready(void* dec) {
+    Decoder* d = (Decoder*)dec;
+    return (d && (d->d3dMode || d->outputSet)) ? 1 : 0;
+}
+
 XD_API int XingDu_decoder_decode_d3d(void* dec, byte* annexbData, int annexbLen, uint64_t timestampUs, int* outWidth, int* outHeight) {
     Decoder* d = (Decoder*)dec;
     if (outWidth) *outWidth = 0;
