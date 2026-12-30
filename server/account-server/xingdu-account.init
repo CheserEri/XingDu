@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+name="xingdu-account"
+description="XingDu account login & same-account device pairing service"
+
+command="/usr/bin/python3"
+command_args="/opt/xingdu-account/server.py"
+command_background="yes"
+pidfile="/run/xingdu-account.pid"
+output_log="/var/log/xingdu-account.log"
+error_log="/var/log/xingdu-account.log"
+
+depend() {
+    need net
+    after nginx
+}
+
+start_pre() {
+    checkpath --directory --mode 0755 /var/lib/xingdu-account
+    checkpath --directory --mode 0755 /run
+}

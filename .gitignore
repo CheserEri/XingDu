@@ -1,0 +1,27 @@
+# Build outputs
+bin/
+obj/
+build/
+target/
+*.user
+*.suo
+*.log
+
+# Local configuration and secrets
+.env.local
+*.pfx
+*.key
+*.pem
+
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+*.obj
+*.lib
+*.exp

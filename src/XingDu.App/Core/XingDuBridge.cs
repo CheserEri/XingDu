@@ -1,0 +1,1276 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+
+namespace XingDu.Shared;
+
+/// <summary>
+/// Self-contained managed transport engine for XingDu on Windows.
+/// Hosts incoming sessions over TLS, dials remote hosts, advertises/browses LAN discovery and
+/// relays control, video, clipboard and notification messages. No native or third-party core is used.
+/// </summary>
+public sealed class XingDuBridge : IDisposable
+{
+    private readonly object _sync = new();
+    private readonly BridgeIdentity _identity;
+    private readonly WanConfigModel _wan = new();
+
+    private bool _clientNoTrust;
+    private bool _disposed;
+
+    // Host state
+    private TcpListener? _listener;
+    private CancellationTokenSource? _hostCts;
+    private readonly List<PeerChannel> _hostClients = new();
+    private readonly object _clientsGate = new();
+    private string _hostPin = "";
+    private string? _cachedTopologyJson;
+    private string? _cachedAppsJson;
+    private string? _cachedScreenPowerJson;
+
+    // Client state
+    private PeerChannel? _client;
+    private string _activePeerId = "";
+
+    public Action<ControlEventMessage>? OnControlEvent { get; set; }
+    public Action<EncodedVideoPacket>? OnVideoFrame { get; set; }
+    public Action<EncodedAudioPacket>? OnAudioFrame { get; set; }
+    public Action<string>? OnStatus { get; set; }
+    public Action<List<DeviceProbeResultModel>>? OnProbeResults { get; set; }
+    public Action<string>? OnDiagProgress { get; set; }
+    public Action<LinkDiagReportModel>? OnDiagResult { get; set; }
+
+    public XingDuBridge(string? deviceName = null, string? configDir = null)
+    {
+        _identity = BridgeIdentityStore.Get(configDir, deviceName);
+        lock (_identity.Sync)
+        {
+            _wan.CoordUrl = "";
+            _wan.RelayUrl = "";
+            _wan.RelayAuthToken = "";
+            _wan.EnablePublicFallback = false;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Identity / configuration
+    // ------------------------------------------------------------------
+
+    public static void SetGlobalAppDirs(string? configDir, string? cacheDir)
+    {
+        // Configuration directories are resolved lazily through BridgeIdentityStore.
+    }
+
+    public IdentitySnapshotModel? GetIdentitySnapshot()
+    {
+        if (_disposed) return null;
+        lock (_identity.Sync)
+        {
+            return new IdentitySnapshotModel
+            {
+                ActivePeerId = string.IsNullOrEmpty(_activePeerId) ? null : _activePeerId,
+                DeviceId = _identity.DeviceId,
+                DeviceName = _identity.DeviceName,
+                DeviceCode = _identity.DeviceCode,
+                FormattedCode = FormatDeviceCode(_identity.DeviceCode),
+                EndpointId = _identity.EndpointId,
+                HostTicket = _identity.HostTicket,
+                CoordStatus = "",
+                WanConfig = CloneWan(_wan),
+                RequirePinAlways = _identity.RequirePinAlways,
+                TrustedPeers = _identity.TrustedPeers.Select(CloneTrusted).ToList()
+            };
+        }
+    }
+
+    private static string FormatDeviceCode(string code)
+        => code.Length == 9 ? $"{code[..3]} {code[3..6]} {code[6..]}" : code;
+
+    private static WanConfigModel CloneWan(WanConfigModel c) => new()
+    {
+        CoordUrl = c.CoordUrl,
+        RelayUrl = c.RelayUrl,
+        RelayAuthToken = c.RelayAuthToken,
+        EnablePublicFallback = c.EnablePublicFallback,
+        AllowInsecureTls = c.AllowInsecureTls,
+        AllowDirectInterface = c.AllowDirectInterface,
+        AllowCrossSubnetLan = c.AllowCrossSubnetLan,
+        LanOnly = c.LanOnly
+    };
+
+    private static TrustedPeerModel CloneTrusted(TrustedPeerModel p) => new()
+    {
+        DeviceId = p.DeviceId,
+        DeviceName = p.DeviceName,
+        CertFingerprint = p.CertFingerprint,
+        EndpointId = p.EndpointId,
+        DeviceCode = p.DeviceCode,
+        LastRelayUrl = p.LastRelayUrl,
+        LastTicket = p.LastTicket,
+        LastConnectedMs = p.LastConnectedMs,
+        AllowInbound = p.AllowInbound
+    };
+
+    public bool SetWanConfig(WanConfigModel config)
+    {
+        if (_disposed || config == null) return false;
+        lock (_sync)
+        {
+            _wan.CoordUrl = config.CoordUrl ?? "";
+            _wan.RelayUrl = config.RelayUrl ?? "";
+            _wan.RelayAuthToken = config.RelayAuthToken ?? "";
+            _wan.EnablePublicFallback = config.EnablePublicFallback;
+            _wan.AllowInsecureTls = config.AllowInsecureTls;
+            _wan.AllowDirectInterface = config.AllowDirectInterface;
+            _wan.AllowCrossSubnetLan = config.AllowCrossSubnetLan;
+            _wan.LanOnly = config.LanOnly;
+        }
+        return true;
+    }
+
+    public bool RemoveTrustedPeer(string deviceId)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(deviceId)) return false;
+        return _identity.RemoveTrusted(deviceId);
+    }
+
+    public bool SetRequirePinAlways(bool requirePinAlways)
+    {
+        if (_disposed) return false;
+        lock (_identity.Sync)
+        {
+            _identity.RequirePinAlways = requirePinAlways;
+        }
+        BridgeIdentityStore.Save(_identity);
+        return true;
+    }
+
+    public int RevokeAllInboundTrust()
+    {
+        if (_disposed) return -1;
+        return _identity.RevokeAllInboundTrust();
+    }
+
+    public bool SetClientNoTrust(bool noTrust)
+    {
+        if (_disposed) return false;
+        _clientNoTrust = noTrust;
+        return true;
+    }
+
+    public string GenerateAccessCode(bool strongAlphanumeric)
+    {
+        if (!strongAlphanumeric)
+            return Random.Shared.Next(0, 1_000_000).ToString("D6");
+        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        var chars = new char[8];
+        for (int i = 0; i < chars.Length; i++)
+            chars[i] = alphabet[Random.Shared.Next(alphabet.Length)];
+        return new string(chars);
+    }
+
+    // ------------------------------------------------------------------
+    // LAN discovery
+    // ------------------------------------------------------------------
+
+    public void StartDiscovery()
+    {
+        if (_disposed) return;
+        BridgeDiscovery.EnsureListener();
+    }
+
+    public List<DiscoveredPeer> ListPeers()
+    {
+        if (_disposed) return new();
+        return BridgeDiscovery.List(_identity.DeviceId);
+    }
+
+    // ------------------------------------------------------------------
+    // Host mode
+    // ------------------------------------------------------------------
+
+    public (ushort BoundPort, string Pin)? StartHost(ushort port = 39481, string? preferredPin = null)
+    {
+        if (_disposed) return null;
+        StopHostInternal();
+
+        TcpListener? listener = null;
+        ushort requested = port == 0 ? (ushort)39481 : port;
+        for (int offset = 0; offset < 20 && listener == null; offset++)
+        {
+            int candidate = requested + offset;
+            if (candidate <= 0 || candidate > 65535) break;
+            try
+            {
+                var l = new TcpListener(IPAddress.Any, candidate);
+                l.Start(64);
+                listener = l;
+            }
+            catch
+            {
+            }
+        }
+        if (listener == null) return null;
+
+        string pin = string.IsNullOrWhiteSpace(preferredPin)
+            ? GenerateAccessCode(false)
+            : preferredPin.Trim();
+        var bound = (ushort)((IPEndPoint)listener.LocalEndpoint).Port;
+
+        lock (_sync)
+        {
+            _listener = listener;
+            _hostPin = pin;
+            _hostCts = new CancellationTokenSource();
+            _cachedTopologyJson = null;
+            _cachedAppsJson = null;
+            _cachedScreenPowerJson = null;
+        }
+        _identity.GetCertificate();
+        var ct = _hostCts!.Token;
+        _ = Task.Run(() => AcceptLoopAsync(listener, ct), CancellationToken.None);
+        StartAdvertising(bound, ct);
+        return (bound, pin);
+    }
+
+    public void StopHost()
+    {
+        StopHostInternal();
+    }
+
+    private void StopHostInternal()
+    {
+        TcpListener? listener;
+        CancellationTokenSource? cts;
+        lock (_sync)
+        {
+            listener = _listener;
+            _listener = null;
+            cts = _hostCts;
+            _hostCts = null;
+            _cachedTopologyJson = null;
+            _cachedAppsJson = null;
+            _cachedScreenPowerJson = null;
+        }
+        try { cts?.Cancel(); } catch { }
+        try { listener?.Stop(); } catch { }
+        PeerChannel[] clients;
+        lock (_clientsGate)
+        {
+            clients = _hostClients.ToArray();
+            _hostClients.Clear();
+        }
+        foreach (var c in clients)
+        {
+            c.SilentClose = true;
+            c.Dispose();
+        }
+        try { cts?.Dispose(); } catch { }
+    }
+
+    private void StartAdvertising(ushort port, CancellationToken ct)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var udp = new UdpClient();
+                udp.EnableBroadcast = true;
+                while (!ct.IsCancellationRequested)
+                {
+                    try
+                    {
+                        var announcement = new DiscoveryAnnouncement
+                        {
+                            App = "xingdu",
+                            DeviceId = _identity.DeviceId,
+                            DeviceName = _identity.DeviceName,
+                            Os = "windows",
+                            Port = port,
+                            DeviceCode = _identity.DeviceCode,
+                            EndpointId = _identity.EndpointId,
+                            ProtocolVersion = 1,
+                            Addresses = BridgeDiscovery.LocalIPv4Addresses()
+                        };
+                        var payload = JsonSerializer.SerializeToUtf8Bytes(announcement);
+                        await udp.SendAsync(payload, payload.Length, new IPEndPoint(IPAddress.Broadcast, BridgeDiscovery.DiscoveryPort)).ConfigureAwait(false);
+                        try
+                        {
+                            await udp.SendAsync(payload, payload.Length, new IPEndPoint(IPAddress.Loopback, BridgeDiscovery.DiscoveryPort)).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                        }
+                    }
+                    catch
+                    {
+                    }
+                    await Task.Delay(1200, ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch
+            {
+            }
+        }, CancellationToken.None);
+    }
+
+    private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            TcpClient tcp;
+            try
+            {
+                tcp = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+            catch (SocketException)
+            {
+                if (ct.IsCancellationRequested) break;
+                await Task.Delay(120, ct).ConfigureAwait(false);
+                continue;
+            }
+            catch
+            {
+                if (ct.IsCancellationRequested) break;
+                continue;
+            }
+            _ = Task.Run(() => HandleHostClientAsync(tcp, ct), CancellationToken.None);
+        }
+    }
+
+    private async Task HandleHostClientAsync(TcpClient tcp, CancellationToken hostCt)
+    {
+        SslStream? ssl = null;
+        PeerChannel? channel = null;
+        string deviceId = "";
+        string deviceName = "Unknown";
+        string deviceCode = "";
+        string endpointId = "";
+        try
+        {
+            tcp.NoDelay = true;
+            ssl = new SslStream(tcp.GetStream(), false);
+            using (var authCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt))
+            {
+                authCts.CancelAfter(TimeSpan.FromSeconds(8));
+                await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = _identity.GetCertificate(),
+                    ClientCertificateRequired = false,
+                    EnabledSslProtocols = SslProtocols.None,
+                    CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+                }, authCts.Token).ConfigureAwait(false);
+
+                var frame = await BridgeWire.ReadFrameAsync(ssl, 1 << 20, authCts.Token).ConfigureAwait(false);
+                if (frame == null || frame[0] != BridgeWire.KindControl)
+                {
+                    return;
+                }
+
+                var (type, id, name, code, ep, pin) = ParseAuthRequest(frame.AsSpan(1));
+                if (!string.Equals(type, "auth", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+                deviceId = id;
+                deviceName = string.IsNullOrWhiteSpace(name) ? "Unknown" : name;
+                deviceCode = code;
+                endpointId = ep;
+
+                bool pinMatches = !string.IsNullOrEmpty(pin) && string.Equals(pin, _hostPin, StringComparison.Ordinal);
+                bool trusted = !_identity.RequirePinAlways && _identity.IsTrustedInbound(deviceId);
+                if (!pinMatches && !trusted)
+                {
+                    var err = BridgeWire.ControlFrameJson(JsonSerializer.Serialize(new Dictionary<string, object?>
+                    {
+                        ["t"] = "auth_err",
+                        ["error"] = "设备代码不存在或访问密码错误"
+                    }, BridgeWire.JsonOpts));
+                    await BridgeWire.WriteFrameAsync(ssl, err, authCts.Token).ConfigureAwait(false);
+                    return;
+                }
+
+                string certFp = "";
+                try
+                {
+                    if (ssl.RemoteCertificate != null)
+                        certFp = Convert.ToHexString(SHA256.HashData(ssl.RemoteCertificate.GetRawCertData())).ToLowerInvariant();
+                }
+                catch
+                {
+                }
+                _identity.RecordTrusted(deviceId, deviceName, certFp, deviceCode, endpointId, allowInbound: true);
+
+                channel = new PeerChannel(tcp, ssl)
+                {
+                    Name = deviceName,
+                    DeviceId = deviceId
+                };
+                channel.StartSender();
+
+                var authOk = BridgeWire.ControlFrameJson(JsonSerializer.Serialize(new Dictionary<string, object?>
+                {
+                    ["t"] = "auth_ok",
+                    ["device_id"] = _identity.DeviceId,
+                    ["device_name"] = _identity.DeviceName,
+                    ["device_code"] = _identity.DeviceCode,
+                    ["endpoint_id"] = _identity.EndpointId,
+                    ["os"] = "windows"
+                }, BridgeWire.JsonOpts));
+                channel.Send(authOk);
+
+                string? topologyJson, appsJson, powerJson;
+                lock (_sync)
+                {
+                    topologyJson = _cachedTopologyJson;
+                    appsJson = _cachedAppsJson;
+                    powerJson = _cachedScreenPowerJson;
+                }
+                if (!string.IsNullOrEmpty(topologyJson))
+                    channel.Send(BridgeWire.ControlFrameJson(topologyJson));
+                if (!string.IsNullOrEmpty(appsJson))
+                    channel.Send(BridgeWire.ControlFrameJson(appsJson));
+                if (!string.IsNullOrEmpty(powerJson))
+                    channel.Send(BridgeWire.ControlFrameJson(powerJson));
+
+                channel.Send(BuildLinkQualityFrame());
+
+                lock (_clientsGate) _hostClients.Add(channel);
+                OnStatus?.Invoke($"client connected: {deviceName}");
+            }
+
+            // Read loop
+            using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt))
+            {
+                while (!readCts.IsCancellationRequested)
+                {
+                    var frame = await BridgeWire.ReadFrameAsync(ssl, 32 << 20, readCts.Token).ConfigureAwait(false);
+                    if (frame == null) break;
+                    if (frame[0] == BridgeWire.KindControl)
+                    {
+                        DispatchHostControl(frame.AsSpan(1));
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            bool notify = false;
+            if (channel != null)
+            {
+                lock (_clientsGate) _hostClients.Remove(channel);
+                notify = !channel.SilentClose && !hostCt.IsCancellationRequested && !_disposed;
+                channel.Dispose();
+            }
+            else
+            {
+                try { ssl?.Dispose(); } catch { }
+                try { tcp.Dispose(); } catch { }
+            }
+            if (notify)
+            {
+                OnStatus?.Invoke($"client disconnected: {deviceName}");
+            }
+        }
+    }
+
+    private static (string Type, string DeviceId, string DeviceName, string DeviceCode, string EndpointId, string Pin) ParseAuthRequest(ReadOnlySpan<byte> utf8Json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(utf8Json.ToArray());
+            var root = doc.RootElement;
+            string Get(string key)
+                => root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            return (Get("t"), Get("device_id"), Get("device_name"), Get("device_code"), Get("endpoint_id"), Get("pin"));
+        }
+        catch
+        {
+            return ("", "", "", "", "", "");
+        }
+    }
+
+    private void DispatchHostControl(ReadOnlySpan<byte> utf8Json)
+    {
+        try
+        {
+            var msg = JsonSerializer.Deserialize<ControlEventMessage>(utf8Json);
+            if (msg == null) return;
+            if (string.Equals(msg.Type, "auth", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(msg.Type, "auth_ok", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(msg.Type, "auth_err", StringComparison.OrdinalIgnoreCase))
+                return;
+            if (string.Equals(msg.Type, "ping", StringComparison.OrdinalIgnoreCase))
+                return;
+            OnControlEvent?.Invoke(msg);
+        }
+        catch
+        {
+        }
+    }
+
+    private byte[] BuildLinkQualityFrame()
+    {
+        var msg = new ControlEventMessage
+        {
+            Type = "link_quality",
+            LinkMode = "lan",
+            LinkTransport = "lan",
+            RttMs = 0,
+            PeerOs = "windows"
+        };
+        return BridgeWire.ControlFrame(msg);
+    }
+
+    // ------------------------------------------------------------------
+    // Client mode
+    // ------------------------------------------------------------------
+
+    public bool ConnectClient(string hostIp, ushort port, string pin)
+    {
+        if (_disposed) return false;
+        return ConnectSmart(hostIp, port, pin);
+    }
+
+    public bool ConnectSmart(string target, ushort defaultPort, string pin)
+    {
+        if (_disposed) return false;
+        DisconnectInternal();
+        _ = Task.Run(() => RunClientConnectAsync(target, defaultPort, pin ?? ""), CancellationToken.None);
+        return true;
+    }
+
+    private async Task RunClientConnectAsync(string target, ushort defaultPort, string pin)
+    {
+        TcpClient? tcp = null;
+        SslStream? ssl = null;
+        PeerChannel? channel = null;
+        bool connected = false;
+        try
+        {
+            var resolved = await ResolveTargetAsync(target, defaultPort).ConfigureAwait(false);
+            tcp = new TcpClient { NoDelay = true };
+            using (var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
+            {
+                await tcp.ConnectAsync(resolved.Ip, resolved.Port, connectCts.Token).ConfigureAwait(false);
+                ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
+                await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = "xingdu.local",
+                    EnabledSslProtocols = SslProtocols.None,
+                    CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+                }, connectCts.Token).ConfigureAwait(false);
+
+                var authJson = JsonSerializer.Serialize(new Dictionary<string, object?>
+                {
+                    ["t"] = "auth",
+                    ["device_id"] = _identity.DeviceId,
+                    ["device_name"] = _identity.DeviceName,
+                    ["device_code"] = _identity.DeviceCode,
+                    ["endpoint_id"] = _identity.EndpointId,
+                    ["os"] = "windows",
+                    ["app"] = "xingdu",
+                    ["pin"] = pin
+                }, BridgeWire.JsonOpts);
+                await BridgeWire.WriteFrameAsync(ssl, BridgeWire.ControlFrameJson(authJson), connectCts.Token).ConfigureAwait(false);
+
+                var resp = await BridgeWire.ReadFrameAsync(ssl, 1 << 20, connectCts.Token).ConfigureAwait(false);
+                if (resp == null || resp[0] != BridgeWire.KindControl)
+                {
+                    OnStatus?.Invoke("connect failed: 握手失败");
+                    return;
+                }
+
+                string rType = "", rError = "", hostName = "", hostDeviceId = "", hostCode = "", hostEndpoint = "";
+                try
+                {
+                    using var doc = JsonDocument.Parse(resp.AsSpan(1).ToArray());
+                    var root = doc.RootElement;
+                    string Get(string key)
+                        => root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                    rType = Get("t");
+                    rError = Get("error");
+                    hostName = Get("device_name");
+                    hostDeviceId = Get("device_id");
+                    hostCode = Get("device_code");
+                    hostEndpoint = Get("endpoint_id");
+                }
+                catch
+                {
+                }
+
+                if (!string.Equals(rType, "auth_ok", StringComparison.OrdinalIgnoreCase))
+                {
+                    OnStatus?.Invoke($"connect failed: {(string.IsNullOrWhiteSpace(rError) ? "设备代码不存在或访问密码错误" : rError)}");
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(hostName)) hostName = resolved.Ip.ToString();
+                string certFp = "";
+                try
+                {
+                    if (ssl.RemoteCertificate != null)
+                        certFp = Convert.ToHexString(SHA256.HashData(ssl.RemoteCertificate.GetRawCertData())).ToLowerInvariant();
+                }
+                catch
+                {
+                }
+
+                channel = new PeerChannel(tcp, ssl)
+                {
+                    Name = hostName,
+                    DeviceId = hostDeviceId
+                };
+                channel.StartSender();
+                lock (_sync)
+                {
+                    _client = channel;
+                    _activePeerId = hostDeviceId;
+                }
+                connected = true;
+                if (!_clientNoTrust)
+                    _identity.RecordTrusted(hostDeviceId, hostName, certFp, hostCode, hostEndpoint, allowInbound: false);
+                OnStatus?.Invoke($"connected to host: {hostName}");
+            }
+
+            while (!channel.CancellationToken.IsCancellationRequested)
+            {
+                var frame = await BridgeWire.ReadFrameAsync(ssl, 32 << 20, channel.CancellationToken).ConfigureAwait(false);
+                if (frame == null) break;
+                DispatchClientFrame(frame);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!connected)
+            {
+                OnStatus?.Invoke($"connect failed: {ClassifyConnectError(ex)}");
+            }
+        }
+        finally
+        {
+            if (!connected)
+            {
+                try { ssl?.Dispose(); } catch { }
+                try { tcp?.Dispose(); } catch { }
+            }
+            else
+            {
+                bool silent;
+                lock (_sync)
+                {
+                    silent = channel?.SilentClose ?? true;
+                    if (channel != null && ReferenceEquals(_client, channel))
+                    {
+                        _client = null;
+                        _activePeerId = "";
+                    }
+                }
+                channel?.Dispose();
+                if (!silent && !_disposed)
+                    OnStatus?.Invoke("disconnected from host");
+            }
+        }
+    }
+
+    private static string ClassifyConnectError(Exception ex)
+    {
+        return ex switch
+        {
+            SocketException se when se.SocketErrorCode == SocketError.ConnectionRefused => "连接被拒绝",
+            SocketException se when se.SocketErrorCode == SocketError.TimedOut => "连接超时",
+            OperationCanceledException => "连接超时",
+            AuthenticationException => "安全握手失败",
+            InvalidOperationException ioe when !string.IsNullOrWhiteSpace(ioe.Message) => ioe.Message,
+            _ => "无法连接到目标设备"
+        };
+    }
+
+    private async Task<(IPAddress Ip, ushort Port)> ResolveTargetAsync(string target, ushort defaultPort)
+    {
+        string raw = (target ?? "").Trim();
+        ushort port = defaultPort == 0 ? (ushort)39481 : defaultPort;
+        if (IPAddress.TryParse(raw, out var ip))
+            return (ip, port);
+
+        string digits = new string(raw.Where(char.IsDigit).ToArray());
+        if (digits.Length == 9 && raw.All(c => char.IsDigit(c) || char.IsWhiteSpace(c) || c == '-'))
+        {
+            BridgeDiscovery.EnsureListener();
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                var peer = BridgeDiscovery.LookupByCode(digits);
+                if (peer != null && IPAddress.TryParse(peer.PreferredIp, out var peerIp))
+                    return (peerIp, peer.Port == 0 ? port : peer.Port);
+                if (attempt < 11) await Task.Delay(250).ConfigureAwait(false);
+            }
+            throw new InvalidOperationException("设备代码不存在或访问密码错误");
+        }
+
+        var byEndpoint = BridgeDiscovery.LookupByEndpoint(raw);
+        if (byEndpoint != null && IPAddress.TryParse(byEndpoint.PreferredIp, out var epIp))
+            return (epIp, byEndpoint.Port == 0 ? port : byEndpoint.Port);
+
+        var addresses = await Dns.GetHostAddressesAsync(raw).ConfigureAwait(false);
+        var v4 = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? addresses.FirstOrDefault();
+        if (v4 != null) return (v4, port);
+        throw new InvalidOperationException("无法解析目标地址");
+    }
+
+    private void DispatchClientFrame(byte[] frame)
+    {
+        switch (frame[0])
+        {
+            case BridgeWire.KindControl:
+            {
+                try
+                {
+                    var msg = JsonSerializer.Deserialize<ControlEventMessage>(frame.AsSpan(1));
+                    if (msg == null) return;
+                    if (string.Equals(msg.Type, "auth_ok", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(msg.Type, "auth_err", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(msg.Type, "ping", StringComparison.OrdinalIgnoreCase))
+                        return;
+                    OnControlEvent?.Invoke(msg);
+                }
+                catch
+                {
+                }
+                break;
+            }
+            case BridgeWire.KindVideo:
+            {
+                var pkt = BridgeWire.ParseVideoFrame(frame);
+                if (pkt != null) OnVideoFrame?.Invoke(pkt);
+                break;
+            }
+            case BridgeWire.KindAudio:
+            {
+                var pkt = BridgeWire.ParseAudioFrame(frame);
+                if (pkt != null) OnAudioFrame?.Invoke(pkt);
+                break;
+            }
+        }
+    }
+
+    public void Disconnect()
+    {
+        DisconnectInternal();
+    }
+
+    private void DisconnectInternal()
+    {
+        PeerChannel? client;
+        lock (_sync)
+        {
+            client = _client;
+            _client = null;
+            _activePeerId = "";
+        }
+        if (client != null)
+        {
+            client.SilentClose = true;
+            client.Dispose();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Host outbound (broadcast) / client outbound helpers
+    // ------------------------------------------------------------------
+
+    private bool HasHostClients
+    {
+        get
+        {
+            lock (_clientsGate) return _hostClients.Count > 0;
+        }
+    }
+
+    private void BroadcastFrame(byte[] frame)
+    {
+        PeerChannel[] clients;
+        lock (_clientsGate) clients = _hostClients.ToArray();
+        foreach (var c in clients)
+            c.Send(frame);
+    }
+
+    private void BroadcastLatestFrame(byte[] frame)
+    {
+        PeerChannel[] clients;
+        lock (_clientsGate) clients = _hostClients.ToArray();
+        foreach (var c in clients)
+            c.SendLatest(frame);
+    }
+
+    private void SendToClientOrHost(ControlEventMessage msg)
+    {
+        bool hostSide = HasHostClients;
+        if (hostSide)
+        {
+            BroadcastFrame(BridgeWire.ControlFrame(msg));
+            return;
+        }
+        PeerChannel? client;
+        lock (_sync) client = _client;
+        if (client != null)
+            client.Send(BridgeWire.ControlFrame(msg));
+    }
+
+    private void SendClientEvent(ControlEventMessage msg)
+    {
+        PeerChannel? client;
+        lock (_sync) client = _client;
+        if (client != null)
+            client.Send(BridgeWire.ControlFrame(msg));
+    }
+
+    // ------------------------------------------------------------------
+    // Host → Client payloads
+    // ------------------------------------------------------------------
+
+    public void SendVideoFrame(byte codec, byte flags, uint windowId, ulong timestampUs, ushort width, ushort height, ReadOnlySpan<byte> data)
+    {
+        if (_disposed || data.IsEmpty || !HasHostClients) return;
+        var frame = BridgeWire.VideoFrame(codec, flags, windowId, timestampUs, width, height, data);
+        BroadcastLatestFrame(frame);
+    }
+
+    public void SendAudioFrame(byte codec, byte flags, byte channels, uint sampleRate, ulong timestampUs, ReadOnlySpan<byte> data)
+    {
+        if (_disposed || data.IsEmpty || !HasHostClients) return;
+        var frame = BridgeWire.AudioFrame(codec, flags, channels, sampleRate, timestampUs, data);
+        BroadcastLatestFrame(frame);
+    }
+
+    public void SendWindowTopology(IReadOnlyList<WindowTopologyItem> items)
+    {
+        if (_disposed) return;
+        var msg = new ControlEventMessage
+        {
+            Type = "window_topology",
+            Windows = items?.ToList() ?? new List<WindowTopologyItem>()
+        };
+        var json = Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, BridgeWire.JsonOpts));
+        lock (_sync) _cachedTopologyJson = json;
+        BroadcastFrame(BridgeWire.ControlFrameJson(json));
+    }
+
+    public void SendAppList(IReadOnlyList<RemoteAppSummary> apps)
+    {
+        if (_disposed) return;
+        var msg = new ControlEventMessage
+        {
+            Type = "list_apps_resp",
+            Apps = apps?.ToList() ?? new List<RemoteAppSummary>()
+        };
+        var json = Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, BridgeWire.JsonOpts));
+        lock (_sync) _cachedAppsJson = json;
+        BroadcastFrame(BridgeWire.ControlFrameJson(json));
+    }
+
+    public void SendCursorUpdate(string kind)
+    {
+        if (_disposed) return;
+        if (HasHostClients)
+        {
+            BroadcastFrame(BridgeWire.ControlFrame(new ControlEventMessage { Type = "cursor", Kind = kind }));
+        }
+        else
+        {
+            SendClientEvent(new ControlEventMessage { Type = "cursor", Kind = kind });
+        }
+    }
+
+    public void SendClipboardText(string hash, string text)
+    {
+        if (_disposed) return;
+        SendToClientOrHost(new ControlEventMessage
+        {
+            Type = "clipboard_sync",
+            ContentHash = hash,
+            ClipKind = 0,
+            Text = text
+        });
+    }
+
+    public void SendClipboardImage(string hash, string mimeType, byte[] data)
+    {
+        if (_disposed || data == null || data.Length == 0) return;
+        SendToClientOrHost(new ControlEventMessage
+        {
+            Type = "clipboard_sync",
+            ContentHash = hash,
+            ClipKind = 1,
+            MimeType = mimeType,
+            ImageB64 = Convert.ToBase64String(data)
+        });
+    }
+
+    public void SendNotification(string bundleId, string title, string subtitle, string body, ulong? timestampMs = null)
+    {
+        if (_disposed) return;
+        BroadcastFrame(BridgeWire.ControlFrame(new ControlEventMessage
+        {
+            Type = "notification",
+            AppBundleId = bundleId,
+            Title = title,
+            Subtitle = subtitle,
+            Body = body
+        }));
+    }
+
+    public void SendBadgeUpdate(string bundleId, string badgeText)
+    {
+        if (_disposed) return;
+        BroadcastFrame(BridgeWire.ControlFrame(new ControlEventMessage
+        {
+            Type = "badge_update",
+            AppBundleId = bundleId,
+            BadgeText = badgeText
+        }));
+    }
+
+    public void SendHostScreenPowerState(bool supported, bool allowedByHost, bool physicalLan, bool screenOffActive, string statusHint = "")
+    {
+        if (_disposed) return;
+        var msg = new ControlEventMessage
+        {
+            Type = "host_screen_power_state",
+            Supported = supported,
+            AllowedByHost = allowedByHost,
+            PhysicalLan = physicalLan,
+            ScreenOffActive = screenOffActive,
+            StatusHint = statusHint
+        };
+        var json = Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, BridgeWire.JsonOpts));
+        lock (_sync) _cachedScreenPowerJson = json;
+        BroadcastFrame(BridgeWire.ControlFrameJson(json));
+    }
+
+    // ------------------------------------------------------------------
+    // Client → Host events
+    // ------------------------------------------------------------------
+
+    public void SendAudioControl(bool enabled, bool muteHost)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage { Type = "audio_control", AudioEnabled = enabled, MuteHost = muteHost });
+    }
+
+    public void SendStreamQuality(uint qualityMode = 0, uint maxLongEdge = 0, uint maxFps = 0, uint maxBitrateKbps = 0, bool preferHevc = false, bool hevcUnsupported = false)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage
+        {
+            Type = "stream_quality",
+            QualityMode = qualityMode,
+            MaxLongEdge = maxLongEdge,
+            MaxFps = maxFps,
+            MaxBitrateKbps = maxBitrateKbps,
+            PreferHevc = preferHevc && !hevcUnsupported,
+            HevcUnsupported = hevcUnsupported
+        });
+    }
+
+    public void SendMouse(uint windowId, float x, float y, byte type, uint button = 0, uint clickCount = 1, uint modifiers = 0)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage
+        {
+            Type = "mouse",
+            WindowId = windowId,
+            X = x,
+            Y = y,
+            EventType = type,
+            Button = button,
+            ClickCount = clickCount,
+            Modifiers = modifiers
+        });
+    }
+
+    public void SendScroll(uint windowId, float x, float y, float deltaX, float deltaY, bool isContinuous, uint modifiers)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage
+        {
+            Type = "scroll",
+            WindowId = windowId,
+            X = x,
+            Y = y,
+            DeltaX = deltaX,
+            DeltaY = deltaY,
+            IsContinuous = isContinuous,
+            Modifiers = modifiers
+        });
+    }
+
+    public void SendKey(uint windowId, uint keyCode, bool isDown, bool isRepeat, uint modifiers)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage
+        {
+            Type = "key",
+            WindowId = windowId,
+            KeyCode = keyCode,
+            IsDown = isDown,
+            IsRepeat = isRepeat,
+            Modifiers = modifiers
+        });
+    }
+
+    public void SendTextCommit(uint windowId, string text)
+    {
+        if (_disposed || string.IsNullOrEmpty(text)) return;
+        SendClientEvent(new ControlEventMessage { Type = "text_commit", WindowId = windowId, Text = text });
+    }
+
+    public void RequestKeyframe(uint windowId)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage { Type = "request_keyframe", WindowId = windowId });
+    }
+
+    public void SendResizeWindow(uint windowId, float width, float height)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage { Type = "resize_window", WindowId = windowId, Width = width, Height = height });
+    }
+
+    public void RequestAppList(bool includeInstalled = false)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage { Type = "list_apps_req", IncludeInstalled = includeInstalled });
+    }
+
+    public void StartRemoteSession(string bundleId, uint windowId = 0)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage { Type = "start_session", BundleId = bundleId, WindowId = windowId });
+    }
+
+    public void StopRemoteSession(uint windowId)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage { Type = "stop_session", WindowId = windowId });
+    }
+
+    public void SendHostScreenPowerRequest(bool screenOff)
+    {
+        if (_disposed) return;
+        SendClientEvent(new ControlEventMessage { Type = "host_screen_power_req", ScreenOff = screenOff });
+    }
+
+    public void SendFileBlob(uint windowId, float x, float y, string localFilePath)
+    {
+        // Drag-and-drop file transfer over the new transport is not implemented yet.
+    }
+
+    public static void CancelIncomingBlob(string blobId)
+    {
+    }
+
+    public int FsRequestJson(string requestJson) => -1;
+
+    public int FsUploadFile(string transferId, string localPath, string remotePath, ulong offset = 0) => -1;
+
+    public int FsDownloadFile(ulong reqId, string transferId, string remotePath, string localDestPath, ulong offset = 0) => -1;
+
+    public int FsCancelTransfer(string transferId) => -1;
+
+    public int TermOpen(uint termId, uint cols, uint rows, string shell = "", string cwd = "") => -1;
+
+    public int TermWrite(uint termId, byte[] data) => -1;
+
+    public int TermResize(uint termId, uint cols, uint rows) => -1;
+
+    public int TermClose(uint termId) => -1;
+
+    public int TermSendCredit(uint termId, uint creditBytes) => -1;
+
+    // ------------------------------------------------------------------
+    // Diagnostics / probing
+    // ------------------------------------------------------------------
+
+    public void ProbeDevicesOnline(IReadOnlyCollection<DeviceProbeQueryModel> queries)
+    {
+        if (_disposed || queries == null || queries.Count == 0) return;
+        _ = Task.Run(async () =>
+        {
+            var results = new List<DeviceProbeResultModel>();
+            foreach (var q in queries)
+            {
+                string target = (q.Target ?? "").Trim();
+                string digits = new string(target.Where(char.IsDigit).ToArray());
+                DiscoveredPeer? peer = digits.Length == 9 ? BridgeDiscovery.LookupByCode(digits) : BridgeDiscovery.LookupByEndpoint(target);
+                if (peer != null)
+                {
+                    results.Add(new DeviceProbeResultModel
+                    {
+                        Id = q.Id,
+                        Online = true,
+                        Via = "lan",
+                        RemoteName = peer.DeviceName
+                    });
+                    continue;
+                }
+                if (IPAddress.TryParse(target, out var ip))
+                {
+                    bool online = false;
+                    try
+                    {
+                        using var tcp = new TcpClient();
+                        var task = tcp.ConnectAsync(ip, 39481);
+                        if (await Task.WhenAny(task, Task.Delay(700)).ConfigureAwait(false) == task && tcp.Connected)
+                            online = true;
+                    }
+                    catch
+                    {
+                    }
+                    results.Add(new DeviceProbeResultModel { Id = q.Id, Online = online, Via = online ? "direct" : "offline", RemoteName = "" });
+                }
+                else
+                {
+                    results.Add(new DeviceProbeResultModel { Id = q.Id, Online = false, Via = "offline", RemoteName = "" });
+                }
+            }
+            try { OnProbeResults?.Invoke(results); } catch { }
+        });
+    }
+
+    public void UpdateHostDiagState(uint activeStreams, uint targetFps, bool dynamicResEnabled, bool hasScreenPermission = true, bool hasInputPermission = true)
+    {
+    }
+
+    public void CancelDiagnosis()
+    {
+    }
+
+    public bool DiagnoseActiveSession(Action<string> onProgress, Action<LinkDiagReportModel> onResult) => false;
+
+    public bool DiagnoseTarget(string target, ushort defaultPort, string pin, Action<string> onProgress, Action<LinkDiagReportModel> onResult) => false;
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        StopHostInternal();
+        DisconnectInternal();
+    }
+
+    // ------------------------------------------------------------------
+    // Framed connection with asynchronous outbound queue
+    // ------------------------------------------------------------------
+
+    private sealed class PeerChannel : IDisposable
+    {
+        private readonly ConcurrentQueue<byte[]> _control = new();
+        private readonly object _queueGate = new();
+        private byte[]? _latestMedia;
+        private readonly SemaphoreSlim _signal = new(0, int.MaxValue);
+        private readonly CancellationTokenSource _cts = new();
+        private readonly TcpClient _tcp;
+        private readonly SslStream _ssl;
+        private int _disposed;
+
+        public string Name { get; set; } = "";
+        public string DeviceId { get; set; } = "";
+        public bool SilentClose { get; set; }
+        public CancellationToken CancellationToken => _cts.Token;
+
+        public PeerChannel(TcpClient tcp, SslStream ssl)
+        {
+            _tcp = tcp;
+            _ssl = ssl;
+        }
+
+        public void StartSender()
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!_cts.IsCancellationRequested)
+                    {
+                        await _signal.WaitAsync(_cts.Token).ConfigureAwait(false);
+                        await DrainAsync().ConfigureAwait(false);
+                    }
+                }
+                catch
+                {
+                }
+            }, CancellationToken.None);
+        }
+
+        private async Task DrainAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                while (_control.TryDequeue(out var controlFrame))
+                {
+                    await BridgeWire.WriteFrameAsync(_ssl, controlFrame, _cts.Token).ConfigureAwait(false);
+                }
+                byte[]? media;
+                lock (_queueGate)
+                {
+                    media = _latestMedia;
+                    _latestMedia = null;
+                }
+                if (media != null)
+                {
+                    await BridgeWire.WriteFrameAsync(_ssl, media, _cts.Token).ConfigureAwait(false);
+                    continue;
+                }
+                break;
+            }
+        }
+
+        public void Send(byte[] frame)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            if (_control.Count > 4096) _control.TryDequeue(out _);
+            _control.Enqueue(frame);
+            _signal.Release();
+        }
+
+        public void SendLatest(byte[] frame)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            lock (_queueGate)
+            {
+                _latestMedia = frame;
+            }
+            _signal.Release();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            try { _cts.Cancel(); } catch { }
+            try { _ssl.Dispose(); } catch { }
+            try { _tcp.Dispose(); } catch { }
+            try { _signal.Dispose(); } catch { }
+            try { _cts.Dispose(); } catch { }
+        }
+    }
+}
