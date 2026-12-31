@@ -1380,9 +1380,16 @@ public partial class MainWindow : Window
             _ = _state.AccountSyncNowAsync();
     }
 
+    private static ContextMenu CreateUiMenu() => new()
+    {
+        // ContextMenu 会继承 PlacementTarget 的字体；图标按钮上是 Segoe Fluent Icons，
+        // 不显式指定中文字体时菜单文字会显示成方块（tofu）
+        FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI")
+    };
+
     private void ShowDeviceRowMenu(ManagedRemoteDevice dev, FrameworkElement target)
     {
-        var menu = new ContextMenu();
+        var menu = CreateUiMenu();
         var miOpen = new MenuItem { Header = L10n.T("detail.menu_enter") };
         miOpen.Click += (_, _) =>
         {
@@ -2134,7 +2141,7 @@ public partial class MainWindow : Window
     {
         var dev = CurrentDevice(_detailDeviceId);
         if (dev == null) return;
-        var menu = new ContextMenu();
+        var menu = CreateUiMenu();
         var miRefresh = new MenuItem { Header = L10n.T("detail.menu_refresh") };
         miRefresh.Click += (_, _) =>
         {
@@ -2731,7 +2738,7 @@ public partial class MainWindow : Window
 
     private void RegenPinBtn_Click(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu();
+        var menu = CreateUiMenu();
         var itemRefresh = new MenuItem { Header = L10n.T("assist.refresh_pin_menu") };
         itemRefresh.Click += (_, _) => _state.RegenerateHostPin(strong: false);
         var itemCustom = new MenuItem { Header = L10n.T("home.custom_pin") };
@@ -2760,7 +2767,7 @@ public partial class MainWindow : Window
 
     private void QuickBookPickerBtn_Click(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu();
+        var menu = CreateUiMenu();
         foreach (var dev in _state.DeviceBook.Devices)
         {
             var mi = new MenuItem { Header = $"{dev.Alias} ({dev.FormattedTarget})" };

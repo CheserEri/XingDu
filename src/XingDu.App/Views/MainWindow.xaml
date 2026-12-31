@@ -296,7 +296,7 @@
                                     </LinearGradientBrush>
                                 </Border.Background>
                                 <Grid>
-                                    <Image x:Name="DetailHeroWallpaper" Stretch="UniformToFill" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <Image x:Name="DetailHeroWallpaper" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" />
                                     <TextBlock x:Name="DetailHeroGlyph" Text="&#xE977;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="190" Foreground="#FFFFFF" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     <Border x:Name="DetailHeroShade" Visibility="Collapsed" IsHitTestVisible="False">
                                         <Border.Background>
