@@ -203,6 +203,17 @@ internal sealed class BridgeIdentity
         BridgeIdentityStore.Save(this);
     }
 
+    /// <summary>返回已记录的该设备证书指纹（用于 TOFU 钉扎校验）；未记录返回 null。</summary>
+    public string? GetTrustedFingerprint(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return null;
+        lock (Sync)
+        {
+            string? fp = TrustedPeers.FirstOrDefault(p => p.DeviceId == deviceId)?.CertFingerprint;
+            return string.IsNullOrWhiteSpace(fp) ? null : fp;
+        }
+    }
+
     public bool IsTrustedInbound(string deviceId)
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return false;

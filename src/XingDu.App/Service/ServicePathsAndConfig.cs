@@ -252,6 +252,9 @@ public sealed class ServiceHostConfigPatch
     [JsonPropertyName("device_name")] public string? DeviceName { get; set; }
     [JsonPropertyName("wan_config")] public WanConfigModel? WanConfig { get; set; }
     [JsonPropertyName("require_pin_always")] public bool? RequirePinAlways { get; set; }
+    [JsonPropertyName("account_server_url")] public string? AccountServerUrl { get; set; }
+    [JsonPropertyName("account_token")] public string? AccountToken { get; set; }
+    [JsonPropertyName("account_device_code")] public string? AccountDeviceCode { get; set; }
 }
 
 public sealed class ServiceLogEntryDto

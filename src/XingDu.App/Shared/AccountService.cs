@@ -19,6 +19,8 @@ public sealed class AccountDeviceInfo
     [JsonPropertyName("wallpaper_hash")] public string WallpaperHash { get; set; } = "";
     [JsonPropertyName("wallpaper_updated_at_ms")] public long WallpaperUpdatedAtMs { get; set; }
     [JsonPropertyName("machine_id")] public string MachineId { get; set; } = "";
+    [JsonPropertyName("lan_port")] public int LanPort { get; set; }
+    [JsonPropertyName("wan_ip")] public string WanIp { get; set; } = "";
 }
 
 internal sealed class AccountAuthResponse
@@ -125,11 +127,11 @@ public sealed class AccountApiClient
         string deviceId,
         string deviceName,
         string deviceCode,
-        string pin,
         bool hostRunning,
         string wallpaperHash = "",
         string? wallpaperJpegBase64 = null,
-        string machineId = "")
+        string machineId = "",
+        int lanPort = 0)
     {
         try
         {
@@ -138,12 +140,13 @@ public sealed class AccountApiClient
                 ["device_id"] = deviceId,
                 ["device_name"] = deviceName,
                 ["device_code"] = deviceCode,
-                ["pin"] = pin,
                 ["host_running"] = hostRunning,
                 ["platform"] = "windows"
             };
             if (!string.IsNullOrWhiteSpace(machineId))
                 payloadFields["machine_id"] = machineId.Trim();
+            if (lanPort > 0 && lanPort <= 65535)
+                payloadFields["lan_port"] = lanPort;
             if (!string.IsNullOrWhiteSpace(wallpaperHash))
                 payloadFields["wallpaper_hash"] = wallpaperHash.Trim();
             if (!string.IsNullOrWhiteSpace(wallpaperJpegBase64))

@@ -25,6 +25,12 @@ public sealed class XingDuBridge : IDisposable
     private bool _clientNoTrust;
     private bool _disposed;
 
+    // 跨网握手账户上下文（由 AppState 注入）
+    private string _accountServerUrl = "";
+    private string _accountToken = "";
+    private string _accountDeviceCode = "";
+    private RendezvousHostLoop? _hostRvLoop;
+
     // Host state
     private TcpListener? _listener;
     private CancellationTokenSource? _hostCts;
@@ -253,7 +259,60 @@ public sealed class XingDuBridge : IDisposable
         var ct = _hostCts!.Token;
         _ = Task.Run(() => AcceptLoopAsync(listener, ct), CancellationToken.None);
         StartAdvertising(bound, ct);
+        EnsureHostRendezvous();
         return (bound, pin);
+    }
+
+    /// <summary>
+    /// 注入账户服务上下文，供跨网握手使用：被控端向信令服务器登记端点，
+    /// 控制端按设备码向账户服务/信令服务器解析并直连。
+    /// </summary>
+    public void SetAccountLink(string? serverUrl, string? token, string? deviceCode)
+    {
+        if (_disposed) return;
+        lock (_sync)
+        {
+            _accountServerUrl = serverUrl ?? "";
+            _accountToken = token ?? "";
+            _accountDeviceCode = deviceCode ?? "";
+        }
+        EnsureHostRendezvous();
+    }
+
+    private void EnsureHostRendezvous()
+    {
+        if (_disposed) return;
+        string url, token, code;
+        int port;
+        CancellationToken ct;
+        lock (_sync)
+        {
+            if (_listener == null || _hostCts == null || _hostRvLoop != null) return;
+            url = _accountServerUrl;
+            token = _accountToken;
+            code = _accountDeviceCode;
+            if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(code))
+                return;
+            port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            ct = _hostCts.Token;
+        }
+        string? brokerHost = RendezvousPunch.ResolveBrokerHost(url);
+        if (string.IsNullOrEmpty(brokerHost)) return;
+        var loop = new RendezvousHostLoop(
+            brokerHost,
+            RendezvousPunch.DefaultPort,
+            () => { lock (_sync) return _accountToken; },
+            () => { lock (_sync) return _accountDeviceCode; },
+            () => port,
+            tcp => { _ = Task.Run(() => HandleHostClientAsync(tcp, ct), CancellationToken.None); },
+            msg => XingDuLogger.Shared.Info("RV", msg));
+        lock (_sync)
+        {
+            if (_listener == null || _hostCts == null || _hostRvLoop != null) return;
+            _hostRvLoop = loop;
+        }
+        loop.Start();
+        XingDuLogger.Shared.Info("RV", $"host rendezvous loop started broker={brokerHost}:{RendezvousPunch.DefaultPort} listenPort={port}");
     }
 
     public void StopHost()
@@ -265,16 +324,20 @@ public sealed class XingDuBridge : IDisposable
     {
         TcpListener? listener;
         CancellationTokenSource? cts;
+        RendezvousHostLoop? rvLoop;
         lock (_sync)
         {
             listener = _listener;
             _listener = null;
             cts = _hostCts;
             _hostCts = null;
+            rvLoop = _hostRvLoop;
+            _hostRvLoop = null;
             _cachedTopologyJson = null;
             _cachedAppsJson = null;
             _cachedScreenPowerJson = null;
         }
+        rvLoop?.Dispose();
         try { cts?.Cancel(); } catch { }
         try { listener?.Stop(); } catch { }
         PeerChannel[] clients;
@@ -585,11 +648,9 @@ public sealed class XingDuBridge : IDisposable
         bool connected = false;
         try
         {
-            var resolved = await ResolveTargetAsync(target, defaultPort).ConfigureAwait(false);
-            tcp = new TcpClient { NoDelay = true };
+            tcp = await ConnectTargetAsync(target, defaultPort, CancellationToken.None).ConfigureAwait(false);
             using (var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
             {
-                await tcp.ConnectAsync(resolved.Ip, resolved.Port, connectCts.Token).ConfigureAwait(false);
                 ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
                 await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
                 {
@@ -642,7 +703,8 @@ public sealed class XingDuBridge : IDisposable
                     return;
                 }
 
-                if (string.IsNullOrWhiteSpace(hostName)) hostName = resolved.Ip.ToString();
+                if (string.IsNullOrWhiteSpace(hostName))
+                    hostName = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "remote";
                 string certFp = "";
                 try
                 {
@@ -651,6 +713,15 @@ public sealed class XingDuBridge : IDisposable
                 }
                 catch
                 {
+                }
+
+                // 证书指纹钉扎（TOFU）：首次记录，之后必须一致，否则视为中间人并拒绝连接
+                string? pinnedFp = _identity.GetTrustedFingerprint(hostDeviceId);
+                if (!string.IsNullOrEmpty(pinnedFp) && !string.Equals(pinnedFp, certFp, StringComparison.OrdinalIgnoreCase))
+                {
+                    XingDuLogger.Shared.Warn("SEC", $"cert fingerprint mismatch device={hostDeviceId} pinned={pinnedFp[..Math.Min(8, pinnedFp.Length)]} got={certFp[..Math.Min(8, certFp.Length)]}");
+                    OnStatus?.Invoke("connect failed: 对端证书指纹不匹配（可能存在中间人攻击）");
+                    return;
                 }
 
                 channel = new PeerChannel(tcp, ssl)
@@ -721,6 +792,112 @@ public sealed class XingDuBridge : IDisposable
             InvalidOperationException ioe when !string.IsNullOrWhiteSpace(ioe.Message) => ioe.Message,
             _ => "无法连接到目标设备"
         };
+    }
+
+    /// <summary>
+    /// 建立到目标的 TCP 连接：IP / DNS / 局域网设备码 / 跨网设备码（账号服务端点直连 + 信令服务器打洞）。
+    /// </summary>
+    private async Task<TcpClient> ConnectTargetAsync(string target, ushort defaultPort, CancellationToken ct)
+    {
+        string raw = (target ?? "").Trim();
+        ushort port = defaultPort == 0 ? (ushort)39481 : defaultPort;
+        string digits = new string(raw.Where(char.IsDigit).ToArray());
+        bool isCode = digits.Length == 9 && raw.All(c => char.IsDigit(c) || char.IsWhiteSpace(c) || c == '-');
+        if (isCode)
+        {
+            BridgeDiscovery.EnsureListener();
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                var peer = BridgeDiscovery.LookupByCode(digits);
+                if (peer != null && IPAddress.TryParse(peer.PreferredIp, out var peerIp))
+                    return await ConnectTcpAsync(peerIp, peer.Port == 0 ? port : peer.Port, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+                if (attempt < 11) await Task.Delay(250, ct).ConfigureAwait(false);
+            }
+            var cross = await ConnectCrossNetworkAsync(digits, ct).ConfigureAwait(false);
+            if (cross != null) return cross;
+            throw new InvalidOperationException("设备代码不存在或访问密码错误");
+        }
+        var resolved = await ResolveTargetAsync(raw, defaultPort).ConfigureAwait(false);
+        return await ConnectTcpAsync(resolved.Ip, resolved.Port, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+    }
+
+    private static async Task<TcpClient> ConnectTcpAsync(IPAddress ip, int port, TimeSpan timeout, CancellationToken ct)
+    {
+        var tcp = new TcpClient { NoDelay = true };
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(timeout);
+            await tcp.ConnectAsync(ip, port, cts.Token).ConfigureAwait(false);
+            return tcp;
+        }
+        catch
+        {
+            try { tcp.Dispose(); } catch { }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 跨网连接（局域网发现未命中时）：
+    /// 1) 账号服务 devices 返回目标设备的公网端点（wan_ip:lan_port）→ 先尝试直连（有端口映射 / 公网可达时最快）；
+    /// 2) 否则走信令服务器交换 NAT 端点并两端同时外拨打洞；成功后 TLS 会话在直连 socket 上建立，流量不经服务器。
+    /// </summary>
+    private async Task<TcpClient?> ConnectCrossNetworkAsync(string digits, CancellationToken ct)
+    {
+        string serverUrl, token;
+        lock (_sync)
+        {
+            serverUrl = _accountServerUrl;
+            token = _accountToken;
+        }
+        if (string.IsNullOrWhiteSpace(serverUrl) || string.IsNullOrWhiteSpace(token)) return null;
+
+        AccountDeviceInfo? match = null;
+        try
+        {
+            var devices = await new AccountApiClient().GetDevicesAsync(serverUrl, token).ConfigureAwait(false);
+            if (devices.Ok)
+                match = devices.Devices.FirstOrDefault(d =>
+                    new string((d.DeviceCode ?? "").Where(char.IsDigit).ToArray()) == digits);
+        }
+        catch (Exception ex)
+        {
+            XingDuLogger.Shared.Info("RV", "account device lookup failed: " + ex.Message);
+        }
+        if (match == null) return null; // 账号下没有该设备码
+        if (!match.Online)
+            throw new InvalidOperationException("目标设备不在线");
+
+        if (match.LanPort > 0 && !string.IsNullOrWhiteSpace(match.WanIp) && IPAddress.TryParse(match.WanIp, out var wanIp))
+        {
+            try
+            {
+                var direct = await ConnectTcpAsync(wanIp, match.LanPort, TimeSpan.FromSeconds(2.5), ct).ConfigureAwait(false);
+                XingDuLogger.Shared.Info("RV", $"direct dial ok {match.WanIp}:{match.LanPort}");
+                return direct;
+            }
+            catch (Exception ex)
+            {
+                XingDuLogger.Shared.Info("RV", $"direct dial failed {match.WanIp}:{match.LanPort}: {ex.Message}");
+            }
+        }
+
+        string? brokerHost = RendezvousPunch.ResolveBrokerHost(serverUrl);
+        if (!string.IsNullOrEmpty(brokerHost))
+        {
+            var punched = await RendezvousPunch.ClientPunchAsync(
+                    brokerHost, RendezvousPunch.DefaultPort, token, digits, ct,
+                    msg => XingDuLogger.Shared.Info("RV", msg))
+                .ConfigureAwait(false);
+            if (punched != null)
+            {
+                XingDuLogger.Shared.Info("RV", $"punch ok broker={brokerHost}:{RendezvousPunch.DefaultPort}");
+                return punched;
+            }
+            XingDuLogger.Shared.Info("RV", "punch failed");
+        }
+        throw new InvalidOperationException("跨网直连失败：对端网络受限或未在信令服务器登记");
     }
 
     private async Task<(IPAddress Ip, ushort Port)> ResolveTargetAsync(string target, ushort defaultPort)

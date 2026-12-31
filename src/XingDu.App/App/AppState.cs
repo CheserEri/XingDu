@@ -1801,6 +1801,7 @@ public sealed class AppState : ObservableBase, IDisposable
         };
         sess.SetLanUnlimitedQualityEnabled(_lanUnlimitedQualityEnabled);
         sess.ApplyStreamQuality(_defaultQualityMode);
+        sess.Bridge.SetAccountLink(_accountServerUrl, _accountToken, MyRawDeviceCode);
 
         sess.OnStateMutated = () =>
         {
@@ -2182,6 +2183,7 @@ public sealed class AppState : ObservableBase, IDisposable
         if (_preventDisplaySleep)
             SleepPreventer.SetEnabled(true);
         RefreshIdentitySnapshot();
+        ApplyAccountLink();
         StateMutated?.Invoke();
         if (IsAccountLoggedIn) _ = AccountSyncNowAsync();
         return true;
@@ -2266,7 +2268,33 @@ public sealed class AppState : ObservableBase, IDisposable
         OnPropertyChanged(nameof(AccountToken));
         OnPropertyChanged(nameof(IsAccountLoggedIn));
         OnPropertyChanged(nameof(AccountDisplayLabel));
+        ApplyAccountLink();
     }
+
+    /// <summary>
+    /// 把账户服务上下文注入各桥（宿主 + 各会话），供跨网握手（T-06）使用：
+    /// 被控端向信令服务器登记端点，控制端按设备码向账户服务/信令服务器解析并直连。
+    /// </summary>
+    private void ApplyAccountLink()
+    {
+        string url = _accountServerUrl ?? "";
+        string token = _accountToken ?? "";
+        string code = MyRawDeviceCode ?? "";
+        try { HostBridge.SetAccountLink(url, token, code); } catch { }
+        foreach (var s in _sessions.Values)
+        {
+            try { s.Bridge.SetAccountLink(url, token, code); } catch { }
+        }
+        if (IsServiceModeActive)
+            PushServicePatchIfActive(BuildAccountLinkPatch());
+    }
+
+    private ServiceHostConfigPatch BuildAccountLinkPatch() => new()
+    {
+        AccountServerUrl = _accountServerUrl,
+        AccountToken = _accountToken,
+        AccountDeviceCode = MyRawDeviceCode
+    };
 
     private async Task<(bool Ok, string Error)> CompleteAccountAuthAsync(string serverUrl, string username, string token)
     {
@@ -2311,6 +2339,7 @@ public sealed class AppState : ObservableBase, IDisposable
         _prefs.RemovedAccountDeviceIds = new List<string>();
         SavePrefs();
         DeviceBook.ClearAccountDevices();
+        ApplyAccountLink();
         OnPropertyChanged(nameof(AccountToken));
         OnPropertyChanged(nameof(AccountUsername));
         OnPropertyChanged(nameof(IsAccountLoggedIn));
@@ -2364,17 +2393,18 @@ public sealed class AppState : ObservableBase, IDisposable
                 wallpaperBase64 = Convert.ToBase64String(wallpaperSnap.JpegBytes);
             }
             string selfMachineId = MachineIdentity.MachineId;
+            ApplyAccountLink();
             var res = await _accountApi.ReportDeviceAsync(
                 _accountServerUrl,
                 _accountToken,
                 _myDeviceId,
                 deviceName,
                 MyRawDeviceCode,
-                HostPin.Trim(),
                 IsHostRunning,
                 localWallpaperHash,
                 wallpaperBase64,
-                selfMachineId);
+                selfMachineId,
+                IsHostRunning ? (int)HostPort : 0);
             if (res.Unauthorized)
             {
                 ClearAccountSessionState(res.Error);
@@ -2567,7 +2597,10 @@ public sealed class AppState : ObservableBase, IDisposable
         AppLanguage = L10n.Selection.ToCode(),
         DeviceName = LocalDeviceName,
         RequirePinAlways = RequirePinAlways,
-        WanConfig = CurrentWanConfigModel()
+        WanConfig = CurrentWanConfigModel(),
+        AccountServerUrl = _accountServerUrl,
+        AccountToken = _accountToken,
+        AccountDeviceCode = MyRawDeviceCode
     };
 
     private void PushServicePatchIfActive(ServiceHostConfigPatch patch)
@@ -2672,6 +2705,8 @@ public sealed class AppState : ObservableBase, IDisposable
                         SleepPreventer.SetEnabled(false);
                     }
                     IsServiceModeActive = true;
+                    if (enteredServiceMode && IsAccountLoggedIn)
+                        PushServicePatchIfActive(BuildAccountLinkPatch());
                     bool shouldSyncWan = initialSync || !_serviceInitialSyncDone || enteredServiceMode;
                     _serviceInitialSyncDone = true;
                     ApplyServiceStatus(st, syncWanFields: shouldSyncWan);
