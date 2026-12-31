@@ -834,6 +834,7 @@ public sealed class XingDuBridge : IDisposable
                 };
                 channel.Send(BridgeWire.ControlFrame(relayBudget));
                 try { OnControlEvent?.Invoke(relayBudget); } catch { }
+                XingDuLogger.Shared.Info("RELAY", $"host mode=relay limit={budget.MaxBitrateKbps}kbps max_long_edge={budget.MaxLongEdge} max_fps={budget.MaxFps} rtt={rtt}ms");
             }
         }
     }
@@ -1155,6 +1156,8 @@ public sealed class XingDuBridge : IDisposable
             if (udp != null)
             {
                 XingDuLogger.Shared.Info("RV", $"udp path ok mode={udp.LinkMode} transport={udp.LinkTransport} remote={udp.RemoteEndpoint}");
+                if (udp.LinkTransport == "relay")
+                    XingDuLogger.Shared.Info("RELAY", $"client mode=relay limit=4000kbps max_long_edge=1280 max_fps=30 remote={udp.RemoteEndpoint}");
                 return udp;
             }
         }
