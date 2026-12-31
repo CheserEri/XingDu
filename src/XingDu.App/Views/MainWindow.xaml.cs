@@ -206,7 +206,7 @@ public partial class MainWindow : Window
         _state.PasswordPromptRequested += (dev, autoDesk) =>
             Dispatcher.BeginInvoke(() => OpenDevicePasswordPromptDialog(dev, autoDesk));
         _state.ReauthCodePromptRequested += (target, alias) =>
-            Dispatcher.BeginInvoke(new Action(() => PromptPartnerCodeAndConnect(target, alias)));
+            Dispatcher.BeginInvoke(new Action(() => PromptPartnerCodeAndConnect(target, alias, alwaysPersist: true)));
         _state.LogEntries.CollectionChanged += OnLogEntriesChanged;
     }
 
@@ -2806,7 +2806,7 @@ public partial class MainWindow : Window
         PromptPartnerCodeAndConnect(QuickTargetBox.Text, matched?.Alias);
     }
 
-    private void PromptPartnerCodeAndConnect(string target, string? alias)
+    private void PromptPartnerCodeAndConnect(string target, string? alias, bool alwaysPersist = false)
     {
         string display = DeviceCodeFormatter.FormatInput(target);
         var dlg = RemoteAssistCodeDialog.ForPartner(display, alias);
@@ -2814,7 +2814,8 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() != true) return;
         _state.QuickConnectTarget = display;
         _state.QuickConnectPassword = dlg.ResultCode;
-        _state.RememberQuickConnectDevice = dlg.ResultSaveDevice;
+        // reauth 重新输入的新 PIN 成功后必须回写设备簿，避免旧密码失效后每次都要重输
+        _state.RememberQuickConnectDevice = alwaysPersist || dlg.ResultSaveDevice;
         _state.ConnectFromQuickInput(autoOpenDesktop: true);
     }
 

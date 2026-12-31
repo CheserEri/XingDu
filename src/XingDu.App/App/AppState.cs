@@ -21,7 +21,9 @@ public sealed class UserPrefsModel
     public string ManualHostPort { get; set; } = "39481";
     public string ClientPin { get; set; } = "";
     public string HostPin { get; set; } = "";
-    public string HostVerifyMode { get; set; } = "temp_code_only";
+    public string HostVerifyMode { get; set; } = "trusted_bypass";
+    /// <summary>用户是否显式切换过「每次连接都需要访问密码」；旧配置无此标志时按默认 trusted_bypass 迁移。</summary>
+    public bool HostVerifyModeExplicit { get; set; } = false;
     public bool SilentClick { get; set; } = true;
     public bool HoverCursor { get; set; } = true;
     public bool PreventSleep { get; set; } = true;
@@ -206,6 +208,7 @@ public sealed class AppState : ObservableBase, IDisposable
             if (SetField(ref _requirePinAlways, value))
             {
                 _prefs.HostVerifyMode = value ? "temp_code_only" : "trusted_bypass";
+                _prefs.HostVerifyModeExplicit = true;
                 SavePrefs();
                 if (!_suppressServicePush)
                 {
@@ -1059,8 +1062,13 @@ public sealed class AppState : ObservableBase, IDisposable
 
         if (string.IsNullOrWhiteSpace(_prefs.HostPin))
             _prefs.HostPin = GenerateTemporaryCode();
-        if (string.IsNullOrEmpty(_prefs.HostVerifyMode))
-            _prefs.HostVerifyMode = "temp_code_only";
+        // 默认启用「已信任设备可免验证码」：旧版把默认值 temp_code_only 写进了配置且无显式标志，
+        // 无法与用户主动选择区分，按新默认迁移为 trusted_bypass；用户显式切换后会置位标志，之后保持其选择。
+        if (string.IsNullOrEmpty(_prefs.HostVerifyMode) || (!_prefs.HostVerifyModeExplicit && _prefs.HostVerifyMode != "trusted_bypass"))
+        {
+            _prefs.HostVerifyMode = "trusted_bypass";
+            SavePrefs();
+        }
 
         _hostPin = _prefs.HostPin;
         _quickConnectTarget = DeviceCodeFormatter.FormatInput(_prefs.ManualHostIp);

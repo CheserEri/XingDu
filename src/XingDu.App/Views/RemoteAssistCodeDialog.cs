@@ -157,6 +157,7 @@ public sealed class RemoteAssistCodeDialog : Window
             _rememberBox = new CheckBox
             {
                 Content = L10n.T("assist.code_dialog_remember"),
+                IsChecked = true,
                 FontSize = 12,
                 Margin = new Thickness(0, 0, 0, 16)
             };

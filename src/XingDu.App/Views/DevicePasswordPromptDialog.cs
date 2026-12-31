@@ -86,7 +86,7 @@ public sealed class DevicePasswordPromptDialog : Window
         _saveCheckBox = new System.Windows.Controls.CheckBox
         {
             Content = L10n.T("client.pw_prompt_save"),
-            IsChecked = false,
+            IsChecked = true,
             FontSize = 12,
             Margin = new Thickness(0, 0, 0, 16)
         };

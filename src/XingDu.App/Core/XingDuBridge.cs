@@ -23,7 +23,6 @@ public sealed class XingDuBridge : IDisposable
     private readonly BridgeIdentity _identity;
     private readonly WanConfigModel _wan = new();
 
-    private bool _clientNoTrust;
     private bool _disposed;
 
     // 跨网握手账户上下文（由 AppState 注入）
@@ -180,13 +179,6 @@ public sealed class XingDuBridge : IDisposable
     {
         if (_disposed) return -1;
         return _identity.RevokeAllInboundTrust();
-    }
-
-    public bool SetClientNoTrust(bool noTrust)
-    {
-        if (_disposed) return false;
-        _clientNoTrust = noTrust;
-        return true;
     }
 
     public string GenerateAccessCode(bool strongAlphanumeric)
@@ -992,8 +984,8 @@ public sealed class XingDuBridge : IDisposable
                     _activePeerId = hostDeviceId;
                 }
                 connected = true;
-                if (!_clientNoTrust)
-                    _identity.RecordTrusted(hostDeviceId, hostName, certFp, hostCode, hostEndpoint, allowInbound: false);
+                // TOFU 证书指纹钉扎与「是否保存密码 / 临时会话」解耦：认证成功即记录，供后续免密配对与中间人校验使用
+                _identity.RecordTrusted(hostDeviceId, hostName, certFp, hostCode, hostEndpoint, allowInbound: false);
                 OnStatus?.Invoke($"connected to host: {hostName}");
             }
 

@@ -913,7 +913,6 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
         StatusMessage = L10n.F("sess.connecting_to", DeviceCodeFormatter.FormatInput(Target));
         LinkBadge = L10n.T("sess.handshaking");
         OnStateMutated?.Invoke();
-        Bridge.SetClientNoTrust(noTrust);
         Bridge.ConnectSmart(Target, Port, password ?? "");
     }
 
