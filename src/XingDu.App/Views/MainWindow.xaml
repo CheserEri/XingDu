@@ -57,7 +57,7 @@
                                    FontWeight="Bold"
                                    Foreground="{StaticResource TextPrimary}" />
                         <TextBlock x:Name="SidebarVersionText"
-                                   Text="v0.13.3"
+                                   Text="v0.14.0"
                                    FontSize="10.5"
                                    FontFamily="Consolas"
                                    Foreground="{StaticResource TextSecondary}"
