@@ -189,7 +189,7 @@
                 BorderBrush="#E2E5EA"
                 BorderThickness="0,0,0,1"
                 ClipToBounds="True"
-                Visibility="Collapsed"
+                Visibility="Visible"
                 MouseLeftButtonDown="HoverTitlebarPill_MouseLeftButtonDown"
                 MouseMove="HoverTitlebarPill_MouseMove"
                 MouseLeftButtonUp="HoverTitlebarPill_MouseLeftButtonUp"
@@ -200,6 +200,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -361,8 +362,37 @@
                     </Button>
                 </StackPanel>
 
+                <!-- Control center entry (UU-style control menu: fullscreen / quality / audio / window / exit) -->
+                <Button x:Name="ControlCenterBtn"
+                        Grid.Column="5"
+                        Click="ControlCenterBtn_Click"
+                        ToolTip="{DynamicResource L_proxy_control_center_tip}"
+                        Margin="0,0,4,0"
+                        Style="{StaticResource LightTopBarButtonStyle}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE712;"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="14"
+                                   Foreground="#4E5969"
+                                   Margin="0,0,6,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource L_proxy_control_center}"
+                                   FontSize="12.5"
+                                   Foreground="#1D2129"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
                 <!-- Window controls -->
-                <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,2,0">
+                <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,2,0">
+                    <Button x:Name="FullscreenBtn"
+                            Content="&#xE740;"
+                            Click="FullscreenBtn_Click"
+                            ToolTip="{DynamicResource L_proxy_fullscreen_tip}"
+                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            FontSize="15"
+                            Foreground="#1D2129"
+                            Style="{StaticResource LightTopBarIconButtonStyle}" />
                     <Button x:Name="MinimizeBtn"
                             Content="&#xE921;"
                             Click="MinimizeBtn_Click"

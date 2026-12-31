@@ -246,6 +246,7 @@ public partial class ProxyWindow : Window
         Loaded += (_, _) =>
         {
             FocusInputSurface();
+            SyncTitlebarVisibility();
             if (!IsFloatingPopover && _isTitlebarDetached)
             {
                 EnsureDetachedBarAttached();
@@ -315,6 +316,7 @@ public partial class ProxyWindow : Window
         InteractiveSurface.MouseWheel += OnSurfaceMouseWheel;
         InteractiveSurface.PreviewKeyDown += OnSurfacePreviewKeyDown;
         InteractiveSurface.PreviewKeyUp += OnSurfacePreviewKeyUp;
+        PreviewKeyDown += OnWindowPreviewKeyDown;
         InteractiveSurface.IsKeyboardFocusWithinChanged += (_, _) =>
         {
             if (!InteractiveSurface.IsKeyboardFocusWithin)
@@ -678,6 +680,35 @@ public partial class ProxyWindow : Window
     }
 
     private bool IsDesktopRemoteWindow => _currentWindowId == MultiWindowCaptureManager.FullDesktopWindowId;
+    private bool IsFullscreenMode => _capsuleMaximizeSnapshot.HasValue;
+
+    private void ShowTitlebarIfAllowed()
+    {
+        if (IsFloatingPopover || _isTitlebarDetached) return;
+        HoverTitlebarPill.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>隐藏顶栏：仅全屏模式/悬浮窗/独立悬浮栏允许隐藏；普通窗口下控制栏常驻不隐藏。</summary>
+    private void HideTitlebarIfAllowed()
+    {
+        if (!IsFloatingPopover && !_isTitlebarDetached && !IsFullscreenMode)
+        {
+            HoverTitlebarPill.Visibility = Visibility.Visible;
+            return;
+        }
+        HoverTitlebarPill.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>按当前状态同步顶栏显隐：非全屏常驻显示；全屏默认隐藏（鼠标移到屏幕顶部呼出）。</summary>
+    private void SyncTitlebarVisibility()
+    {
+        if (IsFloatingPopover || _isTitlebarDetached)
+        {
+            HoverTitlebarPill.Visibility = Visibility.Collapsed;
+            return;
+        }
+        HoverTitlebarPill.Visibility = IsFullscreenMode ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void UpdateTopBarLabels()
     {
@@ -703,22 +734,29 @@ public partial class ProxyWindow : Window
         if (HoverTitlebarPill == null) return;
         double w = ActualWidth > 0 ? ActualWidth : Width;
         if (double.IsNaN(w) || w <= 0) w = 960;
-        bool roomy = w >= 760;
-        bool medium = w >= 640;
-        bool compact = w >= 520;
+        // 含独立全屏按钮后窗口控制区 4 个图标按钮；右侧另有「控制中心」入口（参照 UU 控制页）
+        bool roomy = w >= 1020;
+        bool medium = w >= 900;
+        bool compact = w >= 700;
         CloseRemoteBtn.Visibility = _desiredCloseRemoteVisible && compact ? Visibility.Visible : Visibility.Collapsed;
         WinKeysBtn.Visibility = _desiredWinKeysVisible && medium ? Visibility.Visible : Visibility.Collapsed;
         QualityBtn.Visibility = roomy ? Visibility.Visible : Visibility.Collapsed;
         MuteAudioBtn.Visibility = medium ? Visibility.Visible : Visibility.Collapsed;
         DockToggleBtn.Visibility = roomy ? Visibility.Visible : Visibility.Collapsed;
         HostScreenBtn.Visibility = _desiredHostScreenVisible && medium ? Visibility.Visible : Visibility.Collapsed;
-        SignalTimerBtn.Visibility = w >= 440 ? Visibility.Visible : Visibility.Collapsed;
-        double nameMax = w < 520 ? 48 : (w < 640 ? 90 : (w < 780 ? 120 : 170));
+        SignalTimerBtn.Visibility = w >= 620 ? Visibility.Visible : Visibility.Collapsed;
+        ControlCenterBtn.Visibility = w >= 480 ? Visibility.Visible : Visibility.Collapsed;
+        double nameMax = w < 600 ? 44 : (w < 760 ? 72 : (w < 900 ? 100 : 170));
         DeviceNameText.MaxWidth = nameMax;
         double deviceReserve = 72 + nameMax;
-        double rightReserve = 124 + (w >= 440 ? 122 : 0);
-        double available = Math.Max(32, w - deviceReserve - rightReserve - 46);
-        ScreenTabText.MaxWidth = Math.Clamp(available, 32, 190);
+        double rightReserve = 158 // 窗口控制：全屏/最小化/最大化/关闭（4 × 38）
+            + (w >= 480 ? 90 : 0)   // 控制中心
+            + (w >= 620 ? 114 : 0)  // 信号柱 + 计时
+            + (w >= 700 ? 70 : 0)   // 关对端窗
+            + (w >= 900 ? 114 : 0)  // 组合键/静音等
+            + (w >= 1020 ? 98 : 0); // 画质 + 悬浮栏
+        double available = Math.Max(24, w - deviceReserve - rightReserve - 77 - 4);
+        ScreenTabText.MaxWidth = Math.Clamp(available, 24, 190);
     }
 
     private void UpdateSessionTimer()
@@ -837,7 +875,7 @@ public partial class ProxyWindow : Window
                 var pt = System.Windows.Input.Mouse.GetPosition(RootContainer);
                 bool insideTopBand = RootContainer.IsMouseOver && pt.Y >= 0 && pt.Y <= TopBarHeight;
                 if (!insideTopBand)
-                    HoverTitlebarPill.Visibility = Visibility.Collapsed;
+                    HideTitlebarIfAllowed();
             }
             FocusInputSurface();
         }
@@ -864,6 +902,11 @@ public partial class ProxyWindow : Window
         bool maximized = WindowState == WindowState.Maximized || _capsuleMaximizeSnapshot.HasValue;
         MaximizeBtn.Content = maximized ? "\uE923" : "\uE922";
         MaximizeBtn.ToolTip = L10n.T(maximized ? "proxy.restore_tip" : "proxy.maximize_tip");
+        if (FullscreenBtn != null)
+        {
+            FullscreenBtn.Content = maximized ? "\uE73F" : "\uE740";
+            FullscreenBtn.ToolTip = L10n.T(maximized ? "proxy.exit_fullscreen_tip" : "proxy.fullscreen_tip");
+        }
     }
 
     public void UpdateTaskbarBadge(string? badgeText)
@@ -1436,7 +1479,7 @@ public partial class ProxyWindow : Window
     {
         if (!_isDraggingCapsuleMove && _openPillMenuCount == 0 && !HoverTitlebarPill.IsMouseOver)
         {
-            HoverTitlebarPill.Visibility = Visibility.Collapsed;
+            HideTitlebarIfAllowed();
         }
     }
 
@@ -1451,10 +1494,11 @@ public partial class ProxyWindow : Window
 
         if (!IsFloatingPopover && !_isTitlebarDetached)
         {
+            // 非全屏：顶栏常驻（Show 无副作用）；全屏：鼠标移到屏幕顶部呼出、移开隐藏
             if (local.Y <= TopBarHeight && !_isLeftMouseDown)
-                HoverTitlebarPill.Visibility = Visibility.Visible;
+                ShowTitlebarIfAllowed();
             else if (local.Y > TopBarHeight + 8.0 && !HoverTitlebarPill.IsMouseOver && !_isDraggingCapsuleMove && _openPillMenuCount == 0)
-                HoverTitlebarPill.Visibility = Visibility.Collapsed;
+                HideTitlebarIfAllowed();
         }
 
         if (_viewOnly) return;
@@ -1507,7 +1551,7 @@ public partial class ProxyWindow : Window
     private void OnSurfaceMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (!_isDraggingCapsuleMove && _openPillMenuCount == 0 && !HoverTitlebarPill.IsMouseOver && !RootContainer.IsMouseOver)
-            HoverTitlebarPill.Visibility = Visibility.Collapsed;
+            HideTitlebarIfAllowed();
 
         if (_currentWindowId != 0 && !_isLeftMouseDown && !_isDraggingCapsuleMove && !_viewOnly)
         {
@@ -2106,6 +2150,7 @@ public partial class ProxyWindow : Window
             _capsuleMaximizeSnapshot = null;
             ApplyFullscreenWindowChrome(false);
             UpdateMaximizeButtonVisual();
+            SyncTitlebarVisibility();
             double restoreW = Math.Min(snapshot.RestoreBounds.Width, monitor.Width);
             double restoreH = Math.Min(snapshot.RestoreBounds.Height, monitor.Height);
             double restoreX = Math.Clamp(snapshot.RestoreBounds.Left, monitor.Left, Math.Max(monitor.Left, monitor.Right - restoreW));
@@ -2163,6 +2208,8 @@ public partial class ProxyWindow : Window
             new Rect(Left, Top, targetW, targetH)
         );
         UpdateMaximizeButtonVisual();
+        // 进入全屏：控制栏默认隐藏，鼠标移到屏幕顶部可呼出（让位显示）；退出全屏后恢复常驻
+        SyncTitlebarVisibility();
 
         if (!useProportionalFit && !isFullDesktop)
         {
@@ -2250,7 +2297,7 @@ public partial class ProxyWindow : Window
             var pt = System.Windows.Input.Mouse.GetPosition(RootContainer);
             bool insideTopBand = RootContainer.IsMouseOver && pt.Y >= 0 && pt.Y <= TopBarHeight;
             if (!insideTopBand)
-                HoverTitlebarPill.Visibility = Visibility.Collapsed;
+                HideTitlebarIfAllowed();
         }
         FocusInputSurface();
     }
@@ -2304,7 +2351,7 @@ public partial class ProxyWindow : Window
                 var pt = System.Windows.Input.Mouse.GetPosition(RootContainer);
                 bool insideTopBand = RootContainer.IsMouseOver && pt.Y >= 0 && pt.Y <= TopBarHeight;
                 if (!insideTopBand)
-                    HoverTitlebarPill.Visibility = Visibility.Collapsed;
+                    HideTitlebarIfAllowed();
             }
             FocusInputSurface();
         };
@@ -2363,6 +2410,7 @@ public partial class ProxyWindow : Window
         else
         {
             TeardownDetachedBar();
+            SyncTitlebarVisibility();
         }
     }
 
@@ -2990,5 +3038,103 @@ public partial class ProxyWindow : Window
     private void CloseStreamBtn_Click(object sender, RoutedEventArgs e)
     {
         Close();
+    }
+
+    private void FullscreenBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsFloatingPopover) return;
+        ToggleCapsuleMaximize(proportional: false);
+    }
+
+    /// <summary>F11 切换全屏；全屏下 Esc 退出全屏（其余按键照常透传给远端）。</summary>
+    private void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (IsFloatingPopover) return;
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.F11 && _currentWindowId != 0)
+        {
+            e.Handled = true;
+            ToggleCapsuleMaximize(proportional: false);
+            return;
+        }
+        if (key == Key.Escape && IsFullscreenMode)
+        {
+            e.Handled = true;
+            ToggleCapsuleMaximize(proportional: false);
+        }
+    }
+
+    private WpfContextMenu CreateProxyMenu()
+        => new()
+        {
+            // ContextMenu 会继承 PlacementTarget 的字体（图标按钮为 Segoe Fluent Icons），显式指定中文字体避免菜单文字变方块
+            FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
+            Placement = WpfPlacementMode.Bottom,
+            StaysOpen = false
+        };
+
+    /// <summary>控制中心（参照 UU 远程控制页）：全屏、画质、声音、关闭对端窗、退出远控。</summary>
+    private void ControlCenterBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not UIElement anchor) return;
+        var menu = CreateProxyMenu();
+        menu.PlacementTarget = anchor;
+
+        bool isFullDesktop = _currentWindowId == MultiWindowCaptureManager.FullDesktopWindowId;
+
+        var miFs = new WpfMenuItem
+        {
+            Header = IsFullscreenMode
+                ? L10n.T("proxy.menu_exit_fullscreen") + "  (Esc)"
+                : L10n.T("proxy.menu_fullscreen") + "  (F11)"
+        };
+        miFs.Click += (_, _) => ToggleCapsuleMaximize(proportional: false);
+        menu.Items.Add(miFs);
+
+        // 画质子菜单（与 QualityBtn 一致）
+        var qMenu = CreateProxyMenu();
+        var modes = _lanUnlimitedAvailable
+            ? new uint[] { 0, 1, StreamQualityModes.Locked, 2, 3, 4, StreamQualityModes.LanUnlimited }
+            : new uint[] { 0, 1, StreamQualityModes.Locked, 2, 3, 4 };
+        foreach (uint modeVal in modes)
+        {
+            var item = new WpfMenuItem
+            {
+                Header = $"{QualityModeShortLabel(modeVal)}  —  {QualityModeDetailLabel(modeVal)}",
+                IsCheckable = true,
+                IsChecked = _qualityMode == modeVal
+            };
+            item.Click += (_, _) => OnSelectQualityMode?.Invoke(modeVal);
+            qMenu.Items.Add(item);
+        }
+        var miQuality = new WpfMenuItem { Header = L10n.T("proxy.menu_quality") };
+        miQuality.Items.Add(qMenu);
+        menu.Items.Add(miQuality);
+
+        var miMute = new WpfMenuItem
+        {
+            Header = _isAudioMuted ? L10n.T("proxy.menu_audio_unmute") : L10n.T("proxy.menu_audio_mute"),
+            IsCheckable = true,
+            IsChecked = _isAudioMuted
+        };
+        miMute.Click += (_, _) => OnToggleAudioMute?.Invoke();
+        menu.Items.Add(miMute);
+
+        if (_desiredCloseRemoteVisible && !_viewOnly)
+        {
+            var miCloseRemote = new WpfMenuItem { Header = L10n.T("proxy.menu_close_remote") };
+            miCloseRemote.Click += (_, _) => CloseRemoteBtn_Click(sender, e);
+            menu.Items.Add(miCloseRemote);
+        }
+
+        menu.Items.Add(new WpfSeparator());
+        var miExit = new WpfMenuItem
+        {
+            Header = isFullDesktop ? L10n.T("proxy.exit_desktop") : L10n.T("proxy.close_stream")
+        };
+        miExit.Click += (_, _) => CloseStreamBtn_Click(sender, e);
+        menu.Items.Add(miExit);
+
+        OpenPillContextMenu(menu);
     }
 }
