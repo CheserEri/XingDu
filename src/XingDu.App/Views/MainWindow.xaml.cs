@@ -1458,7 +1458,9 @@ public partial class MainWindow : Window
                 Background = selected ? (SolidColorBrush)FindResource("SidebarSelectedBg") : System.Windows.Media.Brushes.Transparent,
                 Foreground = (SolidColorBrush)FindResource("TextPrimary"),
                 FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal,
-                ToolTip = $"{d.Alias}\n{d.FormattedTarget}\n{presence.GetLabel()}"
+                ToolTip = string.IsNullOrEmpty(d.DisplayCode)
+                    ? $"{d.Alias}\n{presence.GetLabel()}"
+                    : $"{d.Alias}\n{d.DisplayCode}\n{presence.GetLabel()}"
             };
             btn.Click += (_, _) => SelectDevice(d.Id);
             btn.MouseRightButtonUp += (_, e) =>
@@ -1600,7 +1602,11 @@ public partial class MainWindow : Window
 
         DetailDeviceName.Text = dev.Alias;
         DetailHeroName.Text = dev.Alias;
-        DetailHeroCode.Text = dev.FormattedTarget;
+        // 账号设备不展示 9 位设备码（仅非账号/手动设备显示）
+        string heroCode = dev.DisplayCode;
+        DetailHeroCode.Text = heroCode;
+        DetailHeroCode.Visibility = string.IsNullOrEmpty(heroCode) ? Visibility.Collapsed : Visibility.Visible;
+        DetailHeroSub.Margin = string.IsNullOrEmpty(heroCode) ? new Thickness(0, 0, 0, 0) : new Thickness(14, 0, 0, 0);
         if (isConn)
         {
             DetailHeroSub.Text = L10n.T("detail.connected")
@@ -1624,8 +1630,11 @@ public partial class MainWindow : Window
             ? L10n.T("detail.show_window")
             : isConnecting
                 ? L10n.T("detail.connecting_btn")
-                : L10n.T("detail.enter_desktop");
-        DetailEnterDesktopBtn.IsEnabled = !isErr;
+                : isErr
+                    ? L10n.T("detail.reenter_pin")
+                    : L10n.T("detail.enter_desktop");
+        // 错误态（如需重输 PIN）保持可点击，点击后弹访问密码框重连；仅连接中禁用避免重复触发
+        DetailEnterDesktopBtn.IsEnabled = !isConnecting;
 
         ApplyDetailHeroCover(dev);
         DetailHeroConnectedPanel.Visibility = isConn ? Visibility.Visible : Visibility.Collapsed;
@@ -2043,7 +2052,8 @@ public partial class MainWindow : Window
 
         refs.AliasText.Text = dev.Alias;
         refs.GroupTagText.Text = L10n.DisplayGroupTag(dev.GroupTag);
-        refs.TargetText.Text = dev.FormattedTarget;
+        refs.TargetText.Text = dev.DisplayCode;
+        refs.TargetText.Visibility = string.IsNullOrEmpty(dev.DisplayCode) ? Visibility.Collapsed : Visibility.Visible;
 
         refs.IconTile.Background = (SolidColorBrush)FindResource(online ? "IconTileBlueBg" : "IconTileGrayBg");
         refs.IconGlyph.Foreground = (SolidColorBrush)FindResource(online ? "IconTileBlueFg" : "IconTileGrayFg");
@@ -2106,6 +2116,12 @@ public partial class MainWindow : Window
             sess.FocusOrOpenFullDesktop();
             if (sess.RemoteApps.Count == 0)
                 sess.RefreshApps();
+            return;
+        }
+        if (sess?.IsError == true && string.Equals(sess.ErrorMessage, L10n.T("sess.reauth_pin_needed"), StringComparison.Ordinal))
+        {
+            // 免密信任失效需重输 PIN：直接弹访问密码输入框并重连
+            _state.RequestPasswordPrompt(dev, autoOpenDesktop: true);
             return;
         }
         _state.ConnectDevice(dev, autoOpenDesktop: true);
@@ -2756,7 +2772,10 @@ public partial class MainWindow : Window
         var menu = CreateUiMenu();
         foreach (var dev in _state.DeviceBook.Devices)
         {
-            var mi = new MenuItem { Header = $"{dev.Alias} ({dev.FormattedTarget})" };
+            var mi = new MenuItem
+            {
+                Header = string.IsNullOrEmpty(dev.DisplayCode) ? dev.Alias : $"{dev.Alias} ({dev.DisplayCode})"
+            };
             var captured = dev;
             mi.Click += (_, _) =>
             {
@@ -3555,7 +3574,7 @@ public partial class MainWindow : Window
         DiagHeaderIconText.Foreground = tileAccent;
 
         DiagSelectedAliasText.Text = dev.Alias;
-        DiagSelectedTargetText.Text = dev.FormattedTarget;
+        DiagSelectedTargetText.Text = string.IsNullOrEmpty(dev.DisplayCode) ? dev.Alias : dev.DisplayCode;
         DiagLiveTagBorder.Visibility = isConn ? Visibility.Visible : Visibility.Collapsed;
 
         if (ctx != null)

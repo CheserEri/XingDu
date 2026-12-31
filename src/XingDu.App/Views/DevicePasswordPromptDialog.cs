@@ -43,7 +43,7 @@ public sealed class DevicePasswordPromptDialog : Window
 
         var targetText = new TextBlock
         {
-            Text = DeviceCodeFormatter.FormatInput(device.Target),
+            Text = string.IsNullOrEmpty(device.DisplayCode) ? device.Alias : device.DisplayCode,
             FontSize = 11.5,
             FontFamily = new System.Windows.Media.FontFamily("Consolas"),
             TextTrimming = TextTrimming.CharacterEllipsis,

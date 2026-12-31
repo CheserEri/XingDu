@@ -580,7 +580,7 @@ public static class LinkDiagnosisEvaluator
     {
         var sb = new StringBuilder();
         sb.AppendLine($"=== XingDu {L10n.T("nav.diagnostics")} ===");
-        sb.AppendLine($"{device.Alias} ({device.FormattedTarget})");
+        sb.AppendLine(string.IsNullOrEmpty(device.DisplayCode) ? device.Alias : $"{device.Alias} ({device.DisplayCode})");
         sb.AppendLine($"[{GetBadgeText(evaluated.OverallLevel)}] {evaluated.HeroTitle}");
         sb.AppendLine(evaluated.HeroSummary);
         sb.AppendLine($"{evaluated.LocalEnvBadge} | {evaluated.RemoteEnvBadge}");

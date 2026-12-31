@@ -1541,6 +1541,15 @@ public sealed class AppState : ObservableBase, IDisposable
         }
     }
 
+    /// <summary>主动请求弹出访问密码输入框（如详情页错误态点「进入桌面」重输 PIN）；无订阅者时回退为常规连接。</summary>
+    public void RequestPasswordPrompt(ManagedRemoteDevice device, bool autoOpenDesktop = false)
+    {
+        if (PasswordPromptRequested != null)
+            PasswordPromptRequested.Invoke(device, autoOpenDesktop);
+        else
+            ConnectDevice(device, autoOpenDesktop);
+    }
+
     public RemotePeerSession? ConnectDevice(ManagedRemoteDevice device, bool autoOpenDesktop = false)
     {
         string savedPw = (device.SavedPassword ?? "").Trim();

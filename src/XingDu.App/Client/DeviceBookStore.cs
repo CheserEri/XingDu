@@ -222,6 +222,14 @@ public sealed class ManagedRemoteDevice : ObservableBase
             return Port == 39481 ? clean : $"{clean}:{Port}";
         }
     }
+
+    /// <summary>是否为账号登录自动同步的设备（账号设备不向用户暴露 9 位设备码）。</summary>
+    [JsonIgnore]
+    public bool IsAccountDevice => !string.IsNullOrEmpty(AccountDeviceId) || Id.StartsWith("account:", StringComparison.Ordinal);
+
+    /// <summary>界面展示用的设备码/目标文本：账号设备返回空串（隐藏），仅非账号/手动设备显示。</summary>
+    [JsonIgnore]
+    public string DisplayCode => IsAccountDevice ? "" : FormattedTarget;
 }
 
 public sealed class DeviceBookStore : ObservableBase
