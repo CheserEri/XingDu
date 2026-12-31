@@ -299,6 +299,8 @@ internal static class L10nStrings_ko
         ["nav.device_pin_sub"] = "이 PC의 기기 비밀번호 확인 및 설정(직접 설정/무작위 생성)",
         ["assist.device_pin"] = "기기 비밀번호",
         ["assist.device_pin_hint"] = "상대방이 이 PC에 연결할 때 입력하는 비밀번호입니다. 직접 설정하거나 무작위로 생성할 수 있습니다",
+        ["assist.verify_switch_label"] = "신뢰할 수 있는 기기 비밀번호 생략",
+        ["assist.verify_switch_hint"] = "켜짐: 이 PC와 페어링된 기기는 재연결 시 비밀번호 없이 연결(최초 1회는 기기 비밀번호 필요). 꺼짐: 매번 기기 비밀번호가 필요합니다.",
         ["assist.pin_custom"] = "사용자 지정",
         ["assist.pin_custom_tip"] = "기기 비밀번호 직접 설정(6~40자)",
         ["assist.pin_random"] = "무작위 생성",

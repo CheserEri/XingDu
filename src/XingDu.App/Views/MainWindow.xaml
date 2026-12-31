@@ -663,18 +663,23 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 验证方式 -->
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,18,0,0">
-                                    <TextBlock Text="{DynamicResource L_assist_verify_method}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="HostVerifyModeCombo"
-                                              MinWidth="150"
+                                <!-- 验证方式：开关形式 -->
+                                <Grid Margin="0,18,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="{DynamicResource L_assist_verify_switch_label}" FontSize="13" FontWeight="Medium" Foreground="{StaticResource TextPrimary}" />
+                                        <TextBlock Text="{DynamicResource L_assist_verify_switch_hint}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="HostTrustedBypassSwitch"
+                                              Grid.Column="1"
+                                              Style="{StaticResource ModernToggleSwitchStyle}"
                                               VerticalAlignment="Center"
-                                              Style="{StaticResource InlineComboBoxStyle}"
-                                              SelectionChanged="HostVerifyModeCombo_SelectionChanged">
-                                        <ComboBoxItem Content="{DynamicResource L_assist_verify_temp_only}" />
-                                        <ComboBoxItem Content="{DynamicResource L_assist_verify_trusted_bypass}" />
-                                    </ComboBox>
-                                </StackPanel>
+                                              Checked="HostTrustedBypassSwitch_Changed"
+                                              Unchecked="HostTrustedBypassSwitch_Changed" />
+                                </Grid>
                             </StackPanel>
                         </Border>
                     </StackPanel>

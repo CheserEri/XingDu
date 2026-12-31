@@ -446,9 +446,9 @@ public partial class MainWindow : Window
             HostPinMaskedText.Visibility = _state.IsHostPasswordRevealed ? Visibility.Collapsed : Visibility.Visible;
             TogglePinEyeBtn.Content = _state.IsHostPasswordRevealed ? "\uE7B3" : "\uE890";
 
-            int verifyIdx = _state.RequirePinAlways ? 0 : 1;
-            if (HostVerifyModeCombo.SelectedIndex != verifyIdx)
-                HostVerifyModeCombo.SelectedIndex = verifyIdx;
+            bool trustedBypass = !_state.RequirePinAlways;
+            if (HostTrustedBypassSwitch.IsChecked != trustedBypass)
+                HostTrustedBypassSwitch.IsChecked = trustedBypass;
 
             if (HostAllowSwitch.IsChecked != _state.IsHostRunning)
                 HostAllowSwitch.IsChecked = _state.IsHostRunning;
@@ -2733,10 +2733,10 @@ public partial class MainWindow : Window
     private void TogglePinEyeBtn_Click(object sender, RoutedEventArgs e)
         => _state.IsHostPasswordRevealed = !_state.IsHostPasswordRevealed;
 
-    private void HostVerifyModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void HostTrustedBypassSwitch_Changed(object sender, RoutedEventArgs e)
     {
         if (_syncingUi || !IsInitialized) return;
-        _state.RequirePinAlways = HostVerifyModeCombo.SelectedIndex <= 0;
+        _state.RequirePinAlways = HostTrustedBypassSwitch.IsChecked != true;
     }
 
     private void CustomPinBtn_Click(object sender, RoutedEventArgs e) => PromptCustomHostPin();

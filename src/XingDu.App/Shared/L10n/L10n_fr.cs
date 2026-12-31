@@ -299,6 +299,8 @@ internal static class L10nStrings_fr
         ["nav.device_pin_sub"] = "Afficher et définir le mot de passe de ce PC (personnalisé ou aléatoire)",
         ["assist.device_pin"] = "Mot de passe de l'appareil",
         ["assist.device_pin_hint"] = "Mot de passe requis pour se connecter à ce PC ; personnalisable ou aléatoire",
+        ["assist.verify_switch_label"] = "Ignorer le mot de passe pour les appareils de confiance",
+        ["assist.verify_switch_hint"] = "Activé : les appareils associés se reconnectent sans mot de passe (la première fois, le mot de passe de l'appareil est requis). Désactivé : un mot de passe est requis à chaque connexion.",
         ["assist.pin_custom"] = "Personnaliser",
         ["assist.pin_custom_tip"] = "Définir un mot de passe d'appareil (6 à 40 caractères)",
         ["assist.pin_random"] = "Aléatoire",

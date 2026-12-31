@@ -299,6 +299,8 @@ internal static class L10nStrings_es
         ["nav.device_pin_sub"] = "Ver y configurar la contraseña de este PC (personalizada o aleatoria)",
         ["assist.device_pin"] = "Contraseña del dispositivo",
         ["assist.device_pin_hint"] = "Contraseña necesaria para conectarse a este PC; personalízala o genérala al azar",
+        ["assist.verify_switch_label"] = "Omitir contraseña en dispositivos de confianza",
+        ["assist.verify_switch_hint"] = "Activado: los dispositivos emparejados se reconectan sin contraseña (la primera vez hace falta la contraseña del dispositivo). Desactivado: se requiere contraseña en cada conexión.",
         ["assist.pin_custom"] = "Personalizar",
         ["assist.pin_custom_tip"] = "Definir contraseña del dispositivo (6–40 caracteres)",
         ["assist.pin_random"] = "Aleatoria",

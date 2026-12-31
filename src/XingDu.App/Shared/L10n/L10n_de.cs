@@ -299,6 +299,8 @@ internal static class L10nStrings_de
         ["nav.device_pin_sub"] = "Gerätepasswort dieses PCs anzeigen und festlegen (benutzerdefiniert oder zufällig)",
         ["assist.device_pin"] = "Gerätepasswort",
         ["assist.device_pin_hint"] = "Dieses Passwort wird für Verbindungen zu diesem PC benötigt; selbst festlegen oder zufällig erzeugen",
+        ["assist.verify_switch_label"] = "Passwort für vertrauenswürdige Geräte überspringen",
+        ["assist.verify_switch_hint"] = "Ein: Geparierte Geräte verbinden sich ohne Passwort erneut (beim ersten Mal ist das Gerätepasswort nötig). Aus: Bei jeder Verbindung ist das Gerätepasswort erforderlich.",
         ["assist.pin_custom"] = "Benutzerdefiniert",
         ["assist.pin_custom_tip"] = "Eigenes Gerätepasswort festlegen (6–40 Zeichen)",
         ["assist.pin_random"] = "Zufällig",

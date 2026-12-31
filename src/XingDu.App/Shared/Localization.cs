@@ -910,6 +910,8 @@ public static class L10n
         ["nav.device_pin_sub"] = ("查看与设置本机设备密码，可自定义或随机生成", "檢視與設定本機裝置密碼，可自訂或隨機產生", "View and set this device's password; custom or random"),
         ["assist.device_pin"] = ("设备密码", "裝置密碼", "Device Password"),
         ["assist.device_pin_hint"] = ("对方连接本机时需输入此密码，可自行设置或随机生成", "對方連線本機時需輸入此密碼，可自行設定或隨機產生", "Password required to connect to this device; customize it or generate a random one"),
+        ["assist.verify_switch_label"] = ("已信任设备可免验证码", "已信任裝置可免驗證碼", "Skip password for trusted devices"),
+        ["assist.verify_switch_hint"] = ("开启后：与本机配对过的设备再次连接时免密码进入（首次仍需输入设备密码）；关闭：每次连接都需要输入设备密码。", "開啟後：與本機配對過的裝置再次連線時免密碼進入（首次仍需輸入裝置密碼）；關閉：每次連線都需要輸入裝置密碼。", "On: paired devices reconnect without a password (first connection still needs the device password). Off: a password is required for every connection."),
         ["assist.pin_custom"] = ("自定义", "自訂", "Custom"),
         ["assist.pin_custom_tip"] = ("自行设置设备密码（6–40 位）", "自行設定裝置密碼（6–40 位）", "Set your own device password (6-40 chars)"),
         ["assist.pin_random"] = ("随机生成", "隨機產生", "Random"),

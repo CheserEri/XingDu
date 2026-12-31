@@ -299,6 +299,8 @@ internal static class L10nStrings_ja
         ["nav.device_pin_sub"] = "この PC のデバイスパスワードを確認・設定（カスタム／ランダム生成）",
         ["assist.device_pin"] = "デバイスパスワード",
         ["assist.device_pin_hint"] = "相手がこの PC に接続するときに入力するパスワードです。自分で設定するか、ランダムに生成できます",
+        ["assist.verify_switch_label"] = "信頼済みデバイスはパスワード省略可",
+        ["assist.verify_switch_hint"] = "オン: この PC とペアリング済みのデバイスは再接続時にパスワード不要（初回はデバイスパスワードが必要）。オフ: 毎回デバイスパスワードが必要です。",
         ["assist.pin_custom"] = "カスタム",
         ["assist.pin_custom_tip"] = "デバイスパスワードを自分で設定（6～40 文字）",
         ["assist.pin_random"] = "ランダム生成",
