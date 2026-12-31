@@ -17,6 +17,8 @@ import os
 import re
 import secrets
 import signal
+import socket
+import socketserver
 import sqlite3
 import sys
 import threading
@@ -27,6 +29,11 @@ from urllib.parse import parse_qs, urlparse
 HOST = os.environ.get("XINGDU_ACCOUNT_HOST", "127.0.0.1")
 PORT = int(os.environ.get("XINGDU_ACCOUNT_PORT", "8788"))
 DB_PATH = os.environ.get("XINGDU_ACCOUNT_DB", "/var/lib/xingdu-account/accounts.db")
+# Rendezvous broker: TCP signaling only (exchanges NAT-mapped endpoints for hole punching).
+# Media / control traffic never goes through this service.
+RV_HOST = os.environ.get("XINGDU_RV_HOST", "0.0.0.0")
+RV_PORT = int(os.environ.get("XINGDU_RV_PORT", "39490"))
+RV_HOST_TTL_MS = 60 * 1000
 
 PBKDF2_ITERATIONS = 100000
 SESSION_TTL_MS = 30 * 24 * 3600 * 1000
@@ -122,6 +129,14 @@ def ensure_schema() -> None:
                 conn.execute(
                     "ALTER TABLE account_devices ADD COLUMN wallpaper_updated_at_ms INTEGER NOT NULL DEFAULT 0"
                 )
+            if "lan_port" not in columns:
+                conn.execute(
+                    "ALTER TABLE account_devices ADD COLUMN lan_port INTEGER NOT NULL DEFAULT 0"
+                )
+            if "wan_ip" not in columns:
+                conn.execute(
+                    "ALTER TABLE account_devices ADD COLUMN wan_ip TEXT NOT NULL DEFAULT ''"
+                )
             conn.commit()
         finally:
             conn.close()
@@ -163,6 +178,7 @@ def create_session(conn: sqlite3.Connection, account_id: str, now: int):
 def list_devices(conn: sqlite3.Connection, account_id: str, now: int):
     rows = conn.execute(
         """SELECT device_id, device_name, device_code, pin, host_running, platform, machine_id,
+                  lan_port, wan_ip,
                   wallpaper_hash, wallpaper_updated_at_ms,
                   (wallpaper_data IS NOT NULL AND length(wallpaper_data) > 0) AS has_wallpaper,
                   updated_at_ms
@@ -183,6 +199,8 @@ def list_devices(conn: sqlite3.Connection, account_id: str, now: int):
                 "host_running": host_running,
                 "platform": r["platform"] or "",
                 "machine_id": r["machine_id"] or "",
+                "lan_port": int(r["lan_port"] or 0),
+                "wan_ip": (r["wan_ip"] or "").strip(),
                 "updated_at_ms": updated,
                 "online": host_running and (now - updated) <= DEVICE_ONLINE_TTL_MS,
                 "wallpaper_hash": (r["wallpaper_hash"] or "") if has_wallpaper else "",
@@ -451,6 +469,26 @@ class Handler(BaseHTTPRequestHandler):
         raw_platform = body.get("platform")
         platform = raw_platform.strip()[:32] if isinstance(raw_platform, str) else "windows"
         host_running = 1 if body.get("host_running") in (True, 1) else 0
+        raw_lan_port = body.get("lan_port")
+        lan_port = 0
+        try:
+            if isinstance(raw_lan_port, bool):
+                lan_port = 0
+            elif isinstance(raw_lan_port, (int, float)):
+                lan_port = int(raw_lan_port)
+            elif isinstance(raw_lan_port, str) and raw_lan_port.isdigit():
+                lan_port = int(raw_lan_port)
+        except Exception:
+            lan_port = 0
+        if lan_port < 0 or lan_port > 65535:
+            lan_port = 0
+        raw_wan_ip = body.get("wan_ip")
+        wan_ip = ""
+        if isinstance(raw_wan_ip, str) and raw_wan_ip.strip():
+            try:
+                wan_ip = str(ipaddress.ip_address(raw_wan_ip.strip()))
+            except ValueError:
+                wan_ip = ""
         raw_machine_id = body.get("machine_id")
         machine_id = (
             re.sub(r"[^0-9a-zA-Z\-]", "", raw_machine_id)[:128].lower()
@@ -480,8 +518,8 @@ class Handler(BaseHTTPRequestHandler):
         now = now_ms()
         conn.execute(
             """INSERT INTO account_devices
-                 (account_id, device_id, device_name, device_code, pin, host_running, platform, machine_id, updated_at_ms)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 (account_id, device_id, device_name, device_code, pin, host_running, platform, machine_id, lan_port, wan_ip, updated_at_ms)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(account_id, device_id) DO UPDATE SET
                  device_name = excluded.device_name,
                  device_code = excluded.device_code,
@@ -489,8 +527,10 @@ class Handler(BaseHTTPRequestHandler):
                  host_running = excluded.host_running,
                  platform = excluded.platform,
                  machine_id = CASE WHEN excluded.machine_id <> '' THEN excluded.machine_id ELSE account_devices.machine_id END,
+                 lan_port = excluded.lan_port,
+                 wan_ip = CASE WHEN excluded.wan_ip <> '' THEN excluded.wan_ip ELSE account_devices.wan_ip END,
                  updated_at_ms = excluded.updated_at_ms""",
-            (auth["account_id"], device_id, device_name, device_code, pin, host_running, platform, machine_id, now),
+            (auth["account_id"], device_id, device_name, device_code, pin, host_running, platform, machine_id, lan_port, wan_ip, now),
         )
         if machine_id:
             # 同一台物理机在重装或不同数据目录下可能生成新的 device_id，自动清理同账号旧的重复本机记录
@@ -544,8 +584,185 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
 
+# ---------- rendezvous broker (TCP signaling for cross-network hole punching) ----------
+
+class _RvHostEntry:
+    __slots__ = ("sock", "addr", "account_id", "device_id", "device_code", "ts", "listen_port")
+
+    def __init__(self, sock, addr, account_id, device_id, device_code, listen_port):
+        self.sock = sock
+        self.addr = addr
+        self.account_id = account_id
+        self.device_id = device_id
+        self.device_code = device_code
+        self.ts = now_ms()
+        self.listen_port = listen_port
+
+
+_rv_lock = threading.Lock()
+_rv_hosts = {}  # (account_id, device_code) -> list[_RvHostEntry]
+
+
+def _rv_account_from_token(token: str):
+    if len(token) < 32:
+        return None
+    token_hash = sha256_hex(token)
+    conn = db_connect()
+    try:
+        row = conn.execute(
+            "SELECT s.account_id AS account_id, s.expires_at_ms AS expires_at_ms "
+            "FROM account_sessions s WHERE s.token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+        if not row or int(row["expires_at_ms"]) <= now_ms():
+            return None
+        return row["account_id"]
+    finally:
+        conn.close()
+
+
+def _rv_device_by_code(account_id: str, device_code: str):
+    conn = db_connect()
+    try:
+        row = conn.execute(
+            "SELECT device_id FROM account_devices WHERE account_id = ? AND device_code = ? LIMIT 1",
+            (account_id, device_code),
+        ).fetchone()
+        return row["device_id"] if row else None
+    finally:
+        conn.close()
+
+
+def _rv_update_endpoint(account_id: str, device_id: str, wan_ip: str, lan_port: int):
+    try:
+        conn = db_connect()
+        try:
+            conn.execute(
+                "UPDATE account_devices SET wan_ip = ?, lan_port = ? WHERE account_id = ? AND device_id = ?",
+                (wan_ip, lan_port, account_id, device_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
+class _RvHandler(socketserver.StreamRequestHandler):
+    def handle(self):
+        peer_ip, peer_port = self.client_address[0], self.client_address[1]
+        try:
+            self.request.settimeout(10)
+            line = self.rfile.readline(512)
+        except Exception:
+            return
+        if not line:
+            return
+        parts = line.decode("utf-8", "replace").strip().split()
+        if len(parts) < 4 or parts[0] != "RV1":
+            self._say("ERR protocol")
+            return
+        role = parts[1]
+        token = parts[2]
+        code = re.sub(r"\D", "", parts[3])[:16]
+        listen_port = 0
+        if len(parts) >= 5 and parts[4].isdigit():
+            listen_port = int(parts[4])
+        if listen_port < 0 or listen_port > 65535:
+            listen_port = 0
+        account_id = _rv_account_from_token(token)
+        if not account_id:
+            self._say("ERR auth")
+            return
+        if role == "host":
+            self._serve_host(account_id, code, listen_port, peer_ip, peer_port)
+        elif role == "client":
+            self._serve_client(account_id, code, peer_ip, peer_port)
+        else:
+            self._say("ERR role")
+
+    def _say(self, text):
+        try:
+            self.wfile.write((text + "\n").encode("utf-8"))
+            self.wfile.flush()
+        except Exception:
+            pass
+
+    def _serve_host(self, account_id, code, listen_port, peer_ip, peer_port):
+        device_id = _rv_device_by_code(account_id, code)
+        if not device_id:
+            self._say("ERR nodevice")
+            return
+        entry = _RvHostEntry(self.request, (peer_ip, peer_port), account_id, device_id, code, listen_port)
+        key = (account_id, code)
+        with _rv_lock:
+            _rv_hosts.setdefault(key, []).append(entry)
+        _rv_update_endpoint(account_id, device_id, peer_ip, listen_port)
+        self._say("OK")
+        try:
+            self.request.settimeout(90)
+            while True:
+                raw = self.rfile.readline(512)
+                if not raw:
+                    break
+                text = raw.decode("utf-8", "replace").strip()
+                if text == "PING":
+                    entry.ts = now_ms()
+                    self._say("PONG")
+                elif text == "BYE":
+                    break
+        except Exception:
+            pass
+        finally:
+            with _rv_lock:
+                lst = _rv_hosts.get(key)
+                if lst is not None:
+                    if entry in lst:
+                        lst.remove(entry)
+                    if not lst:
+                        _rv_hosts.pop(key, None)
+
+    def _serve_client(self, account_id, code, peer_ip, peer_port):
+        key = (account_id, code)
+        host = None
+        with _rv_lock:
+            now = now_ms()
+            lst = [h for h in _rv_hosts.get(key, []) if now - h.ts <= RV_HOST_TTL_MS]
+            if lst:
+                _rv_hosts[key] = lst
+                host = lst[-1]
+            else:
+                _rv_hosts.pop(key, None)
+        if host is None:
+            self._say("NOHOST")
+            return
+        # Tell the host to dial the client's NAT-mapped endpoint while the client dials the host.
+        try:
+            host.sock.sendall(("PEER %s %d\n" % (peer_ip, peer_port)).encode("utf-8"))
+        except Exception:
+            self._say("NOHOST")
+            return
+        self._say("PEER %s %d" % (host.addr[0], host.addr[1]))
+
+
+class _RvServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def start_rendezvous_broker():
+    try:
+        srv = _RvServer((RV_HOST, RV_PORT), _RvHandler)
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write("xingdu-rendezvous bind failed %s:%s: %s\n" % (RV_HOST, RV_PORT, exc))
+        return
+    threading.Thread(target=srv.serve_forever, name="xingdu-rendezvous", daemon=True).start()
+    sys.stderr.write("xingdu-rendezvous listening on %s:%s\n" % (RV_HOST, RV_PORT))
+
+
 def main():
     ensure_schema()
+    start_rendezvous_broker()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
 

@@ -34,6 +34,9 @@ public sealed class ServiceHostWorker : IDisposable
     private readonly bool _runningAsSystem;
 
     private readonly XingDuBridge _hostBridge;
+    private string _accountServerUrl = "";
+    private string _accountToken = "";
+    private string _accountDeviceCode = "";
     private readonly MultiWindowCaptureManager _captureManager = new();
     private readonly MobileViewportCoordinator _mobileViewport;
     private readonly InputInjector _inputInjector = new();
@@ -968,6 +971,14 @@ public sealed class ServiceHostWorker : IDisposable
             if (!_hostBridge.SetWanConfig(p.WanConfig))
                 throw new IOException(L10n.T("state.wan_save_failed"));
             _cfg.WanConfig = p.WanConfig;
+        }
+        if (p.AccountServerUrl != null || p.AccountToken != null || p.AccountDeviceCode != null)
+        {
+            // 跨网握手账户上下文（仅运行时，不落盘）：会话令牌只在 GUI 偏好里保存
+            if (p.AccountServerUrl != null) _accountServerUrl = p.AccountServerUrl;
+            if (p.AccountToken != null) _accountToken = p.AccountToken;
+            if (p.AccountDeviceCode != null) _accountDeviceCode = p.AccountDeviceCode;
+            _hostBridge.SetAccountLink(_accountServerUrl, _accountToken, _accountDeviceCode);
         }
 
         if (!ServiceHostConfigStore.Save(_configPath, _cfg) && p.WanConfig != null)
