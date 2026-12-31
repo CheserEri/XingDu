@@ -295,6 +295,8 @@ internal static class L10nStrings_fr
         ["proxy.close_stream_tip"] = "Ferme uniquement l'affichage local (l'app distante reste ouverte)",
         ["proxy.dock_bar_above_tip"] = "Placer la barre flottante au-dessus de la fenêtre (ne masque plus la barre de menus/onglets)",
         ["proxy.dock_bar_inside_tip"] = "Replacer la barre dans la fenêtre (affichage au survol)",
+        ["nav.device_pin"] = "Mot de passe de l'appareil",
+        ["nav.device_pin_sub"] = "Afficher et définir le mot de passe de ce PC (personnalisé ou aléatoire)",
         ["assist.device_pin"] = "Mot de passe de l'appareil",
         ["assist.device_pin_hint"] = "Mot de passe requis pour se connecter à ce PC ; personnalisable ou aléatoire",
         ["assist.pin_custom"] = "Personnaliser",

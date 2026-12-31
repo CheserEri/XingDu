@@ -345,10 +345,12 @@ public partial class MainWindow : Window
             ApplyNavButtonStyle(NavRemoteBtn, _state.SelectedTab == SidebarTab.RemoteHome);
             ApplyNavButtonStyle(NavDevicesBtn, _state.SelectedTab == SidebarTab.DeviceList);
             ApplyNavButtonStyle(NavFavoritesBtn, _state.SelectedTab == SidebarTab.Favorites);
+            ApplyNavButtonStyle(NavDevicePinBtn, _state.SelectedTab == SidebarTab.DevicePassword);
             ApplyNavButtonStyle(NavSettingsBtn, settingsActive);
 
             PageDeviceDetail.Visibility = _state.SelectedTab == SidebarTab.DeviceDetail ? Visibility.Visible : Visibility.Collapsed;
             PageRemoteHome.Visibility = _state.SelectedTab == SidebarTab.RemoteHome ? Visibility.Visible : Visibility.Collapsed;
+            PageDevicePassword.Visibility = _state.SelectedTab == SidebarTab.DevicePassword ? Visibility.Visible : Visibility.Collapsed;
             PageDeviceList.Visibility = _state.SelectedTab == SidebarTab.DeviceList ? Visibility.Visible : Visibility.Collapsed;
             PageFavorites.Visibility = _state.SelectedTab == SidebarTab.Favorites ? Visibility.Visible : Visibility.Collapsed;
             PageLinkDiagnostics.Visibility = _state.SelectedTab == SidebarTab.LinkDiagnostics ? Visibility.Visible : Visibility.Collapsed;
@@ -2649,6 +2651,7 @@ public partial class MainWindow : Window
     private void SidebarAccountBtn_Click(object sender, RoutedEventArgs e) => ShowAccountLoginDialog();
 
     private void NavRemoteBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.RemoteHome;
+    private void NavDevicePinBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.DevicePassword;
     private void NavDevicesBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.DeviceList;
     private void NavDiagnosticsBtn_Click(object sender, RoutedEventArgs e)
     {

@@ -295,6 +295,8 @@ internal static class L10nStrings_ptBR
         ["proxy.close_stream_tip"] = "Fechar apenas a janela local espelhada (mantém o app remoto aberto)",
         ["proxy.dock_bar_above_tip"] = "Mover a barra flutuante para fora acima da janela (não cobre menus ou abas)",
         ["proxy.dock_bar_inside_tip"] = "Voltar a barra para dentro da janela (mostrar ao passar o mouse)",
+        ["nav.device_pin"] = "Senha do dispositivo",
+        ["nav.device_pin_sub"] = "Ver e definir a senha deste PC (personalizada ou aleatória)",
         ["assist.device_pin"] = "Senha do dispositivo",
         ["assist.device_pin_hint"] = "Senha necessária para conectar a este PC; personalizável ou aleatória",
         ["assist.pin_custom"] = "Personalizar",

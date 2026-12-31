@@ -153,6 +153,15 @@
                         </StackPanel>
                     </Button>
 
+                    <Button x:Name="NavDevicePinBtn" Style="{StaticResource SidebarNavButtonStyle}" Click="NavDevicePinBtn_Click" Margin="0,1">
+                        <StackPanel Orientation="Horizontal">
+                            <Grid Width="28" HorizontalAlignment="Left">
+                                <TextBlock Text="&#xE72E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Text="{DynamicResource L_nav_device_pin}" Margin="10,0,0,0" FontSize="14" FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Button}}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
                     <Button x:Name="NavFavoritesBtn" Style="{StaticResource SidebarNavButtonStyle}" Click="NavFavoritesBtn_Click" Margin="0,1">
                         <StackPanel Orientation="Horizontal">
                             <Grid Width="28" HorizontalAlignment="Left">
@@ -479,7 +488,6 @@
 
                                 <Grid Margin="0,18,0,0">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="240" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
@@ -513,95 +521,15 @@
                                         </StackPanel>
                                     </StackPanel>
 
-                                    <!-- 验证方式 + 临时验证码 -->
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Top" Margin="0,0,18,0">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="{DynamicResource L_assist_verify_method}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
-                                            <ComboBox x:Name="HostVerifyModeCombo"
-                                                      MinWidth="150"
-                                                      VerticalAlignment="Center"
-                                                      Style="{StaticResource InlineComboBoxStyle}"
-                                                      SelectionChanged="HostVerifyModeCombo_SelectionChanged">
-                                                <ComboBoxItem Content="{DynamicResource L_assist_verify_temp_only}" />
-                                                <ComboBoxItem Content="{DynamicResource L_assist_verify_trusted_bypass}" />
-                                            </ComboBox>
-                                        </StackPanel>
-                                        <!-- 设备密码：默认明文醒目展示，可自定义 / 随机生成 -->
-                                        <Border Margin="0,8,0,2"
-                                                Padding="12,7"
-                                                CornerRadius="8"
-                                                Background="#F2F3F5"
-                                                BorderBrush="#E5E6EB"
-                                                BorderThickness="1"
-                                                HorizontalAlignment="Left">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="{DynamicResource L_assist_device_pin}"
-                                                           FontSize="12.5"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource TextPrimary}"
-                                                           VerticalAlignment="Center"
-                                                           Margin="0,0,10,0" />
-                                                <TextBlock x:Name="HostPinMaskedText"
-                                                           FontFamily="Segoe UI"
-                                                           FontSize="20"
-                                                           FontWeight="Bold"
-                                                           Foreground="{StaticResource AccentBrush}"
-                                                           VerticalAlignment="Center"
-                                                           Margin="0,0,2,0"
-                                                           Visibility="Collapsed" />
-                                                <TextBox x:Name="HostPinBox"
-                                                         Width="150"
-                                                         FontFamily="Consolas"
-                                                         FontSize="20"
-                                                         FontWeight="Bold"
-                                                         Foreground="{StaticResource AccentBrush}"
-                                                         IsReadOnly="True"
-                                                         BorderThickness="0"
-                                                         Background="Transparent"
-                                                         Padding="0"
-                                                         VerticalAlignment="Center"
-                                                         Visibility="Visible"
-                                                         TextChanged="HostPinBox_TextChanged" />
-                                                <Button x:Name="TogglePinEyeBtn"
-                                                        Content="&#xE7B3;"
-                                                        Style="{StaticResource UuIconButtonStyle}"
-                                                        Width="28"
-                                                        Height="28"
-                                                        Margin="2,0,0,0"
-                                                        ToolTip="{DynamicResource L_home_pin_eye_tip}"
-                                                        Click="TogglePinEyeBtn_Click" />
-                                                <Border Width="1" Height="16" Background="#DDE1E6" Margin="4,0,6,0" />
-                                                <Button x:Name="CustomPinBtn"
-                                                        Content="{DynamicResource L_assist_pin_custom}"
-                                                        Padding="10,4"
-                                                        FontSize="12"
-                                                        ToolTip="{DynamicResource L_assist_pin_custom_tip}"
-                                                        Style="{StaticResource SecondaryButtonStyle}"
-                                                        Click="CustomPinBtn_Click" />
-                                                <Button x:Name="RandomPinBtn"
-                                                        Content="{DynamicResource L_assist_pin_random}"
-                                                        Padding="10,4"
-                                                        FontSize="12"
-                                                        Margin="6,0,0,0"
-                                                        ToolTip="{DynamicResource L_assist_pin_random_tip}"
-                                                        Style="{StaticResource SecondaryButtonStyle}"
-                                                        Click="RandomPinBtn_Click" />
-                                            </StackPanel>
-                                        </Border>
-                                        <TextBlock Text="{DynamicResource L_assist_device_pin_hint}"
-                                                   FontSize="11.5"
-                                                   Foreground="{StaticResource TextSecondary}" />
-                                    </StackPanel>
-
                                     <!-- 复制并分享 -->
                                     <Button x:Name="CopyInviteBtn"
-                                            Grid.Column="2"
+                                            Grid.Column="1"
                                             Content="{DynamicResource L_assist_copy_share}"
                                             MinWidth="104"
                                             Height="34"
                                             Padding="14,0"
-                                            VerticalAlignment="Top"
-                                            Margin="0,26,0,0"
+                                            VerticalAlignment="Center"
+                                            Margin="16,0,0,0"
                                             Style="{StaticResource SecondaryButtonStyle}"
                                             Click="CopyInviteBtn_Click" />
                                 </Grid>
@@ -656,6 +584,97 @@
                                 <ContentControl x:Name="QuickConnectStatusHost"
                                                 Visibility="Collapsed"
                                                 Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ======================================================== -->
+                <!-- PAGE: 设备密码 (Device Password)                          -->
+                <!-- ======================================================== -->
+                <ScrollViewer x:Name="PageDevicePassword" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="32,8,32,28">
+                        <TextBlock Text="{DynamicResource L_nav_device_pin}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" Margin="0,0,0,16" />
+
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="22,18">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L_assist_device_pin}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                                <TextBlock Text="{DynamicResource L_assist_device_pin_hint}" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,14" TextWrapping="Wrap" />
+
+                                <!-- 设备密码：默认明文醒目展示，可自定义 / 随机生成 -->
+                                <Border Padding="14,10"
+                                        CornerRadius="8"
+                                        Background="#F2F3F5"
+                                        BorderBrush="#E5E6EB"
+                                        BorderThickness="1"
+                                        HorizontalAlignment="Left">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource L_assist_device_pin}"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextPrimary}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,12,0" />
+                                        <TextBlock x:Name="HostPinMaskedText"
+                                                   FontFamily="Segoe UI"
+                                                   FontSize="22"
+                                                   FontWeight="Bold"
+                                                   Foreground="{StaticResource AccentBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,2,0"
+                                                   Visibility="Collapsed" />
+                                        <TextBox x:Name="HostPinBox"
+                                                 Width="150"
+                                                 FontFamily="Consolas"
+                                                 FontSize="22"
+                                                 FontWeight="Bold"
+                                                 Foreground="{StaticResource AccentBrush}"
+                                                 IsReadOnly="True"
+                                                 BorderThickness="0"
+                                                 Background="Transparent"
+                                                 Padding="0"
+                                                 VerticalAlignment="Center"
+                                                 Visibility="Visible"
+                                                 TextChanged="HostPinBox_TextChanged" />
+                                        <Button x:Name="TogglePinEyeBtn"
+                                                Content="&#xE7B3;"
+                                                Style="{StaticResource UuIconButtonStyle}"
+                                                Width="28"
+                                                Height="28"
+                                                Margin="2,0,0,0"
+                                                ToolTip="{DynamicResource L_home_pin_eye_tip}"
+                                                Click="TogglePinEyeBtn_Click" />
+                                        <Border Width="1" Height="16" Background="#DDE1E6" Margin="4,0,6,0" />
+                                        <Button x:Name="CustomPinBtn"
+                                                Content="{DynamicResource L_assist_pin_custom}"
+                                                Padding="10,4"
+                                                FontSize="12"
+                                                ToolTip="{DynamicResource L_assist_pin_custom_tip}"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="CustomPinBtn_Click" />
+                                        <Button x:Name="RandomPinBtn"
+                                                Content="{DynamicResource L_assist_pin_random}"
+                                                Padding="10,4"
+                                                FontSize="12"
+                                                Margin="6,0,0,0"
+                                                ToolTip="{DynamicResource L_assist_pin_random_tip}"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="RandomPinBtn_Click" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 验证方式 -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,18,0,0">
+                                    <TextBlock Text="{DynamicResource L_assist_verify_method}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="HostVerifyModeCombo"
+                                              MinWidth="150"
+                                              VerticalAlignment="Center"
+                                              Style="{StaticResource InlineComboBoxStyle}"
+                                              SelectionChanged="HostVerifyModeCombo_SelectionChanged">
+                                        <ComboBoxItem Content="{DynamicResource L_assist_verify_temp_only}" />
+                                        <ComboBoxItem Content="{DynamicResource L_assist_verify_trusted_bypass}" />
+                                    </ComboBox>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                     </StackPanel>

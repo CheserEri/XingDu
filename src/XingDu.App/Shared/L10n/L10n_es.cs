@@ -295,6 +295,8 @@ internal static class L10nStrings_es
         ["proxy.close_stream_tip"] = "Cierra solo la ventana local (la app remota sigue abierta)",
         ["proxy.dock_bar_above_tip"] = "Mover la barra flotante fuera, encima de la ventana (no tapa el menú ni las pestañas)",
         ["proxy.dock_bar_inside_tip"] = "Devolver la barra al interior de la ventana (autoocultar al pasar el ratón)",
+        ["nav.device_pin"] = "Contraseña del dispositivo",
+        ["nav.device_pin_sub"] = "Ver y configurar la contraseña de este PC (personalizada o aleatoria)",
         ["assist.device_pin"] = "Contraseña del dispositivo",
         ["assist.device_pin_hint"] = "Contraseña necesaria para conectarse a este PC; personalízala o genérala al azar",
         ["assist.pin_custom"] = "Personalizar",

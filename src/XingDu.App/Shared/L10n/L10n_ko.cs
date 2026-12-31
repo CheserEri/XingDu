@@ -295,6 +295,8 @@ internal static class L10nStrings_ko
         ["proxy.close_stream_tip"] = "로컬 미러 창만 닫기 (원격 앱은 계속 실행됨)",
         ["proxy.dock_bar_above_tip"] = "플로팅 도구 모음을 창 위쪽 바깥으로 이동 (원격 메뉴/탭 표시줄 가림 방지)",
         ["proxy.dock_bar_inside_tip"] = "도구 모음을 창 내부 자동 숨김 모드로 되돌리기",
+        ["nav.device_pin"] = "기기 비밀번호",
+        ["nav.device_pin_sub"] = "이 PC의 기기 비밀번호 확인 및 설정(직접 설정/무작위 생성)",
         ["assist.device_pin"] = "기기 비밀번호",
         ["assist.device_pin_hint"] = "상대방이 이 PC에 연결할 때 입력하는 비밀번호입니다. 직접 설정하거나 무작위로 생성할 수 있습니다",
         ["assist.pin_custom"] = "사용자 지정",

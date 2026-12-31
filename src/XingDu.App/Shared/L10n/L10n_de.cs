@@ -295,6 +295,8 @@ internal static class L10nStrings_de
         ["proxy.close_stream_tip"] = "Nur lokales Spiegelfenster schließen (Remote-App läuft weiter)",
         ["proxy.dock_bar_above_tip"] = "Schwebende Symbolleiste außerhalb über das Fenster verschieben (verdeckt keine Menüs/Tabs)",
         ["proxy.dock_bar_inside_tip"] = "Symbolleiste wieder im Fenster einblenden (bei Mauszeiger oben)",
+        ["nav.device_pin"] = "Gerätepasswort",
+        ["nav.device_pin_sub"] = "Gerätepasswort dieses PCs anzeigen und festlegen (benutzerdefiniert oder zufällig)",
         ["assist.device_pin"] = "Gerätepasswort",
         ["assist.device_pin_hint"] = "Dieses Passwort wird für Verbindungen zu diesem PC benötigt; selbst festlegen oder zufällig erzeugen",
         ["assist.pin_custom"] = "Benutzerdefiniert",

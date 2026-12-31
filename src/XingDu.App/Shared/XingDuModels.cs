@@ -25,6 +25,7 @@ public abstract class ObservableBase : INotifyPropertyChanged
 public enum SidebarTab
 {
     RemoteHome,
+    DevicePassword,
     DeviceDetail,
     DeviceList,
     Favorites,
@@ -43,6 +44,7 @@ public static class SidebarTabExtensions
     public static string GetTitle(this SidebarTab tab) => tab switch
     {
         SidebarTab.RemoteHome => L10n.T("nav.assist"),
+        SidebarTab.DevicePassword => L10n.T("nav.device_pin"),
         SidebarTab.DeviceDetail => L10n.T("nav.device_detail"),
         SidebarTab.DeviceList => L10n.T("nav.all_devices"),
         SidebarTab.Favorites => L10n.T("nav.favorites"),
@@ -57,6 +59,7 @@ public static class SidebarTabExtensions
     public static string GetSubtitle(this SidebarTab tab) => tab switch
     {
         SidebarTab.RemoteHome => L10n.T("nav.assist_sub"),
+        SidebarTab.DevicePassword => L10n.T("nav.device_pin_sub"),
         SidebarTab.DeviceDetail => "",
         SidebarTab.DeviceList => L10n.T("nav.all_devices_sub"),
         SidebarTab.Favorites => L10n.T("nav.favorites_sub"),

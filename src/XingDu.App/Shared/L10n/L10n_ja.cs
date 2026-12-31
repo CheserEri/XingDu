@@ -295,6 +295,8 @@ internal static class L10nStrings_ja
         ["proxy.close_stream_tip"] = "手元の表示ウィンドウのみ閉じます（ホスト側のアプリは終了しません）",
         ["proxy.dock_bar_above_tip"] = "フローティングツールバーをウィンドウ上部の外側へ移動（リモートメニュー/タブ欄を隠しません）",
         ["proxy.dock_bar_inside_tip"] = "ツールバーをウィンドウ内のホバー表示に戻す",
+        ["nav.device_pin"] = "デバイスパスワード",
+        ["nav.device_pin_sub"] = "この PC のデバイスパスワードを確認・設定（カスタム／ランダム生成）",
         ["assist.device_pin"] = "デバイスパスワード",
         ["assist.device_pin_hint"] = "相手がこの PC に接続するときに入力するパスワードです。自分で設定するか、ランダムに生成できます",
         ["assist.pin_custom"] = "カスタム",

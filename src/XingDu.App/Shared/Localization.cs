@@ -906,6 +906,8 @@ public static class L10n
         ["assist.err_custom_pin_short"] = ("密码长度需为 6–40 位", "密碼長度需為 6–40 位", "Password must be 6-40 characters"),
         ["assist.host_pin_updated"] = ("已更新本机访问密码", "已更新本機存取密碼", "Local access password updated"),
         ["assist.pin_refreshed_after_session"] = ("远控已结束，临时验证码已自动刷新", "遠控已結束，臨時驗證碼已自動重新整理", "Remote session ended — temporary code refreshed"),
+        ["nav.device_pin"] = ("设备密码", "裝置密碼", "Device Password"),
+        ["nav.device_pin_sub"] = ("查看与设置本机设备密码，可自定义或随机生成", "檢視與設定本機裝置密碼，可自訂或隨機產生", "View and set this device's password; custom or random"),
         ["assist.device_pin"] = ("设备密码", "裝置密碼", "Device Password"),
         ["assist.device_pin_hint"] = ("对方连接本机时需输入此密码，可自行设置或随机生成", "對方連線本機時需輸入此密碼，可自行設定或隨機產生", "Password required to connect to this device; customize it or generate a random one"),
         ["assist.pin_custom"] = ("自定义", "自訂", "Custom"),
