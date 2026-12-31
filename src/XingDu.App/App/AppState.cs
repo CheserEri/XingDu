@@ -232,7 +232,7 @@ public sealed class AppState : ObservableBase, IDisposable
         set => SetField(ref _rememberQuickConnectDevice, value);
     }
 
-    private bool _isHostPasswordRevealed = false;
+    private bool _isHostPasswordRevealed = true;
     public bool IsHostPasswordRevealed
     {
         get => _isHostPasswordRevealed;

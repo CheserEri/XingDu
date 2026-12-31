@@ -2736,26 +2736,9 @@ public partial class MainWindow : Window
         _state.RequirePinAlways = HostVerifyModeCombo.SelectedIndex <= 0;
     }
 
-    private void RegenPinBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var menu = CreateUiMenu();
-        var itemRefresh = new MenuItem { Header = L10n.T("assist.refresh_pin_menu") };
-        itemRefresh.Click += (_, _) => _state.RegenerateHostPin(strong: false);
-        var itemCustom = new MenuItem { Header = L10n.T("home.custom_pin") };
-        itemCustom.Click += (_, _) => PromptCustomHostPin();
-        var item8 = new MenuItem { Header = L10n.T("home.regen_8") };
-        item8.Click += (_, _) => _state.RegenerateHostPin(strong: true);
-        var itemTicket = new MenuItem { Header = L10n.T("home.direct_ticket") };
-        itemTicket.Click += (_, _) => _state.CopyMyHostTicket();
-        menu.Items.Add(itemRefresh);
-        menu.Items.Add(itemCustom);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(item8);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(itemTicket);
-        menu.PlacementTarget = RegenPinBtn;
-        menu.IsOpen = true;
-    }
+    private void CustomPinBtn_Click(object sender, RoutedEventArgs e) => PromptCustomHostPin();
+
+    private void RandomPinBtn_Click(object sender, RoutedEventArgs e) => _state.RegenerateHostPin(strong: false);
 
     private void PromptCustomHostPin()
     {
