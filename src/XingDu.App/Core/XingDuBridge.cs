@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using XingDu.Host;
 
 namespace XingDu.Shared;
 
@@ -30,6 +31,7 @@ public sealed class XingDuBridge : IDisposable
     private string _accountToken = "";
     private string _accountDeviceCode = "";
     private RendezvousHostLoop? _hostRvLoop;
+    private UdpCrossNet.HostWorker? _udpHostWorker;
 
     // Host state
     private TcpListener? _listener;
@@ -271,6 +273,7 @@ public sealed class XingDuBridge : IDisposable
     {
         if (_disposed) return;
         RendezvousHostLoop? staleLoop = null;
+        UdpCrossNet.HostWorker? staleUdp = null;
         lock (_sync)
         {
             string url = serverUrl ?? "";
@@ -290,8 +293,14 @@ public sealed class XingDuBridge : IDisposable
                 staleLoop = _hostRvLoop;
                 _hostRvLoop = null;
             }
+            if (changed && _udpHostWorker != null)
+            {
+                staleUdp = _udpHostWorker;
+                _udpHostWorker = null;
+            }
         }
         staleLoop?.Dispose();
+        staleUdp?.Dispose();
         EnsureHostRendezvous();
     }
 
@@ -333,14 +342,29 @@ public sealed class XingDuBridge : IDisposable
             () => { lock (_sync) return _accountToken; },
             () => { lock (_sync) return _accountDeviceCode; },
             () => port,
-            tcp => { _ = Task.Run(() => HandleHostClientAsync(tcp, ct), CancellationToken.None); },
+            tcp => { _ = Task.Run(() => HandleHostClientAsync(TransportConnection.ForTcp(tcp, "wan_direct", "tcp"), ct), CancellationToken.None); },
+            msg => XingDuLogger.Shared.Info("RV", msg));
+        UdpCrossNet.HostWorker? udpWorker = null;
+        udpWorker = new UdpCrossNet.HostWorker(
+            url,
+            () => { lock (_sync) return _accountToken; },
+            () => { lock (_sync) return _accountDeviceCode; },
+            stream =>
+            {
+                string mode = stream.ViaRelay ? "wan_relay" : "wan_direct";
+                string transport = stream.ViaRelay ? "relay" : "udp";
+                string remote = stream.ViaRelay ? "relay" : $"udp sid={stream.SessionId:x}";
+                _ = Task.Run(() => HandleHostClientAsync(new TransportConnection(stream, mode, transport, remote), ct), CancellationToken.None);
+            },
             msg => XingDuLogger.Shared.Info("RV", msg));
         lock (_sync)
         {
             if (_listener == null || _hostCts == null || _hostRvLoop != null) return;
             _hostRvLoop = loop;
+            _udpHostWorker = udpWorker;
         }
         loop.Start();
+        udpWorker.Start();
         XingDuLogger.Shared.Info("RV", $"host rendezvous loop started broker={brokerHost}:{RendezvousPunch.DefaultPort} listenPort={port}");
     }
 
@@ -354,6 +378,7 @@ public sealed class XingDuBridge : IDisposable
         TcpListener? listener;
         CancellationTokenSource? cts;
         RendezvousHostLoop? rvLoop;
+        UdpCrossNet.HostWorker? udpWorker;
         lock (_sync)
         {
             listener = _listener;
@@ -362,11 +387,14 @@ public sealed class XingDuBridge : IDisposable
             _hostCts = null;
             rvLoop = _hostRvLoop;
             _hostRvLoop = null;
+            udpWorker = _udpHostWorker;
+            _udpHostWorker = null;
             _cachedTopologyJson = null;
             _cachedAppsJson = null;
             _cachedScreenPowerJson = null;
         }
         rvLoop?.Dispose();
+        udpWorker?.Dispose();
         try { cts?.Cancel(); } catch { }
         try { listener?.Stop(); } catch { }
         PeerChannel[] clients;
@@ -460,11 +488,37 @@ public sealed class XingDuBridge : IDisposable
                 if (ct.IsCancellationRequested) break;
                 continue;
             }
-            _ = Task.Run(() => HandleHostClientAsync(tcp, ct), CancellationToken.None);
+            tcp.NoDelay = true;
+            string mode = "lan";
+            string transport = "lan";
+            if (tcp.Client.RemoteEndPoint is IPEndPoint rep && !IsLanAddress(rep.Address))
+            {
+                mode = "wan_direct";
+                transport = "tcp";
+            }
+            _ = Task.Run(() => HandleHostClientAsync(TransportConnection.ForTcp(tcp, mode, transport), ct), CancellationToken.None);
         }
     }
 
-    private async Task HandleHostClientAsync(TcpClient tcp, CancellationToken hostCt)
+    private static bool IsLanAddress(IPAddress addr)
+    {
+        if (addr.IsIPv4MappedToIPv6) addr = addr.MapToIPv4();
+        if (IPAddress.IsLoopback(addr)) return true;
+        if (addr.AddressFamily == AddressFamily.InterNetwork)
+        {
+            byte[] b = addr.GetAddressBytes();
+            if (b[0] == 10) return true;
+            if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+            if (b[0] == 192 && b[1] == 168) return true;
+            if (b[0] == 169 && b[1] == 254) return true;
+            return false;
+        }
+        if (addr.AddressFamily == AddressFamily.InterNetworkV6)
+            return addr.IsIPv6LinkLocal || addr.IsIPv6SiteLocal;
+        return false;
+    }
+
+    private async Task HandleHostClientAsync(TransportConnection conn, CancellationToken hostCt)
     {
         SslStream? ssl = null;
         PeerChannel? channel = null;
@@ -474,8 +528,7 @@ public sealed class XingDuBridge : IDisposable
         string endpointId = "";
         try
         {
-            tcp.NoDelay = true;
-            ssl = new SslStream(tcp.GetStream(), false);
+            ssl = new SslStream(conn.Stream, false);
             using (var authCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt))
             {
                 authCts.CancelAfter(TimeSpan.FromSeconds(8));
@@ -607,10 +660,12 @@ public sealed class XingDuBridge : IDisposable
                 clientCert?.Dispose();
                 _identity.RecordTrusted(deviceId, deviceName, certFp, deviceCode, endpointId, allowInbound: true);
 
-                channel = new PeerChannel(tcp, ssl)
+                channel = new PeerChannel(conn, ssl)
                 {
                     Name = deviceName,
-                    DeviceId = deviceId
+                    DeviceId = deviceId,
+                    LinkMode = conn.LinkMode,
+                    LinkTransport = conn.LinkTransport
                 };
                 channel.StartSender();
 
@@ -639,7 +694,33 @@ public sealed class XingDuBridge : IDisposable
                 if (!string.IsNullOrEmpty(powerJson))
                     channel.Send(BridgeWire.ControlFrameJson(powerJson));
 
-                channel.Send(BuildLinkQualityFrame());
+                SendHostLinkState(channel, conn);
+                XingDuLogger.Shared.Info("RV", $"session transport mode={conn.LinkMode} transport={conn.LinkTransport} remote={conn.RemoteEndpoint} rtt={conn.RttMs}ms");
+
+                if (conn.IsUdp)
+                {
+                    int lastBucket = BudgetBucket(conn.RttMs);
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            while (!hostCt.IsCancellationRequested && !channel.IsDisposed)
+                            {
+                                await Task.Delay(3000, hostCt).ConfigureAwait(false);
+                                if (channel.IsDisposed) break;
+                                int bucket = BudgetBucket(conn.RttMs);
+                                if (bucket != lastBucket)
+                                {
+                                    lastBucket = bucket;
+                                    SendHostLinkState(channel, conn);
+                                }
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    }, CancellationToken.None);
+                }
 
                 lock (_clientsGate) _hostClients.Add(channel);
                 OnStatus?.Invoke($"client connected: {deviceName}");
@@ -674,7 +755,7 @@ public sealed class XingDuBridge : IDisposable
             else
             {
                 try { ssl?.Dispose(); } catch { }
-                try { tcp.Dispose(); } catch { }
+                try { conn.Dispose(); } catch { }
             }
             if (notify)
             {
@@ -718,17 +799,43 @@ public sealed class XingDuBridge : IDisposable
         }
     }
 
-    private byte[] BuildLinkQualityFrame()
+    private static int BudgetBucket(int rttMs)
+        => rttMs >= 220 ? 2 : rttMs >= 120 ? 1 : 0;
+
+    private static RelayStreamBudget? BudgetForRtt(int rttMs)
+        => rttMs >= 220 ? new RelayStreamBudget(1280, 20, 2000)
+         : rttMs >= 120 ? new RelayStreamBudget(1280, 25, 3000)
+         : new RelayStreamBudget(1280, 30, 4000);
+
+    private void SendHostLinkState(PeerChannel channel, TransportConnection conn)
     {
-        var msg = new ControlEventMessage
+        int rtt = conn.RttMs;
+        var linkQuality = new ControlEventMessage
         {
             Type = "link_quality",
-            LinkMode = "lan",
-            LinkTransport = "lan",
-            RttMs = 0,
+            LinkMode = channel.LinkMode,
+            LinkTransport = channel.LinkTransport,
+            RttMs = (uint)Math.Max(0, rtt),
             PeerOs = "windows"
         };
-        return BridgeWire.ControlFrame(msg);
+        channel.Send(BridgeWire.ControlFrame(linkQuality));
+        try { OnControlEvent?.Invoke(linkQuality); } catch { }
+        if (conn.IsRelay)
+        {
+            var budget = BudgetForRtt(rtt);
+            if (budget != null)
+            {
+                var relayBudget = new ControlEventMessage
+                {
+                    Type = "relay_budget",
+                    MaxLongEdge = (uint)budget.MaxLongEdge,
+                    MaxFps = (uint)budget.MaxFps,
+                    MaxBitrateKbps = (uint)budget.MaxBitrateKbps
+                };
+                channel.Send(BridgeWire.ControlFrame(relayBudget));
+                try { OnControlEvent?.Invoke(relayBudget); } catch { }
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -751,16 +858,16 @@ public sealed class XingDuBridge : IDisposable
 
     private async Task RunClientConnectAsync(string target, ushort defaultPort, string pin)
     {
-        TcpClient? tcp = null;
+        TransportConnection? conn = null;
         SslStream? ssl = null;
         PeerChannel? channel = null;
         bool connected = false;
         try
         {
-            tcp = await ConnectTargetAsync(target, defaultPort, CancellationToken.None).ConfigureAwait(false);
+            conn = await ConnectTargetAsync(target, defaultPort, CancellationToken.None).ConfigureAwait(false);
             using (var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
             {
-                ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
+                ssl = new SslStream(conn.Stream, false, (_, _, _, _) => true);
                 await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
                 {
                     TargetHost = "xingdu.local",
@@ -849,7 +956,7 @@ public sealed class XingDuBridge : IDisposable
                 }
 
                 if (string.IsNullOrWhiteSpace(hostName))
-                    hostName = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "remote";
+                    hostName = conn.RemoteEndpoint;
                 string certFp = "";
                 try
                 {
@@ -869,12 +976,15 @@ public sealed class XingDuBridge : IDisposable
                     return;
                 }
 
-                channel = new PeerChannel(tcp, ssl)
+                channel = new PeerChannel(conn, ssl)
                 {
                     Name = hostName,
-                    DeviceId = hostDeviceId
+                    DeviceId = hostDeviceId,
+                    LinkMode = conn.LinkMode,
+                    LinkTransport = conn.LinkTransport
                 };
                 channel.StartSender();
+                XingDuLogger.Shared.Info("RV", $"client transport mode={conn.LinkMode} transport={conn.LinkTransport} remote={conn.RemoteEndpoint} rtt={conn.RttMs}ms");
                 lock (_sync)
                 {
                     _client = channel;
@@ -905,7 +1015,7 @@ public sealed class XingDuBridge : IDisposable
             if (!connected)
             {
                 try { ssl?.Dispose(); } catch { }
-                try { tcp?.Dispose(); } catch { }
+                try { conn?.Dispose(); } catch { }
             }
             else
             {
@@ -942,7 +1052,7 @@ public sealed class XingDuBridge : IDisposable
     /// <summary>
     /// 建立到目标的 TCP 连接：IP / DNS / 局域网设备码 / 跨网设备码（账号服务端点直连 + 信令服务器打洞）。
     /// </summary>
-    private async Task<TcpClient> ConnectTargetAsync(string target, ushort defaultPort, CancellationToken ct)
+    private async Task<TransportConnection> ConnectTargetAsync(string target, ushort defaultPort, CancellationToken ct)
     {
         string raw = (target ?? "").Trim();
         ushort port = defaultPort == 0 ? (ushort)39481 : defaultPort;
@@ -955,7 +1065,10 @@ public sealed class XingDuBridge : IDisposable
             {
                 var peer = BridgeDiscovery.LookupByCode(digits);
                 if (peer != null && IPAddress.TryParse(peer.PreferredIp, out var peerIp))
-                    return await ConnectTcpAsync(peerIp, peer.Port == 0 ? port : peer.Port, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+                {
+                    var lanTcp = await ConnectTcpAsync(peerIp, peer.Port == 0 ? port : peer.Port, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+                    return TransportConnection.ForTcp(lanTcp, "lan", "lan");
+                }
                 if (attempt < 11) await Task.Delay(250, ct).ConfigureAwait(false);
             }
             var cross = await ConnectCrossNetworkAsync(digits, ct).ConfigureAwait(false);
@@ -963,7 +1076,10 @@ public sealed class XingDuBridge : IDisposable
             throw new InvalidOperationException("设备代码不存在或访问密码错误");
         }
         var resolved = await ResolveTargetAsync(raw, defaultPort).ConfigureAwait(false);
-        return await ConnectTcpAsync(resolved.Ip, resolved.Port, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        var tcp = await ConnectTcpAsync(resolved.Ip, resolved.Port, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        return IsLanAddress(resolved.Ip)
+            ? TransportConnection.ForTcp(tcp, "lan", "lan")
+            : TransportConnection.ForTcp(tcp, "wan_direct", "tcp");
     }
 
     private static async Task<TcpClient> ConnectTcpAsync(IPAddress ip, int port, TimeSpan timeout, CancellationToken ct)
@@ -988,7 +1104,7 @@ public sealed class XingDuBridge : IDisposable
     /// 1) 账号服务 devices 返回目标设备的公网端点（wan_ip:lan_port）→ 先尝试直连（有端口映射 / 公网可达时最快）；
     /// 2) 否则走信令服务器交换 NAT 端点并两端同时外拨打洞；成功后 TLS 会话在直连 socket 上建立，流量不经服务器。
     /// </summary>
-    private async Task<TcpClient?> ConnectCrossNetworkAsync(string digits, CancellationToken ct)
+    private async Task<TransportConnection?> ConnectCrossNetworkAsync(string digits, CancellationToken ct)
     {
         string serverUrl, token;
         lock (_sync)
@@ -1020,7 +1136,7 @@ public sealed class XingDuBridge : IDisposable
             {
                 var direct = await ConnectTcpAsync(wanIp, match.LanPort, TimeSpan.FromSeconds(2.5), ct).ConfigureAwait(false);
                 XingDuLogger.Shared.Info("RV", $"direct dial ok {match.WanIp}:{match.LanPort}");
-                return direct;
+                return TransportConnection.ForTcp(direct, "wan_direct", "tcp");
             }
             catch (Exception ex)
             {
@@ -1028,6 +1144,26 @@ public sealed class XingDuBridge : IDisposable
             }
         }
 
+        // 跨网主路径：可靠 UDP 打洞直连，打洞失败自动切换服务器中继兜底（同一 UDP 通道）。
+        try
+        {
+            var udp = await UdpCrossNet.ClientConnectAsync(
+                    serverUrl, token, digits,
+                    () => { lock (_sync) return _accountToken; },
+                    msg => XingDuLogger.Shared.Info("RV", msg), ct)
+                .ConfigureAwait(false);
+            if (udp != null)
+            {
+                XingDuLogger.Shared.Info("RV", $"udp path ok mode={udp.LinkMode} transport={udp.LinkTransport} remote={udp.RemoteEndpoint}");
+                return udp;
+            }
+        }
+        catch (Exception ex)
+        {
+            XingDuLogger.Shared.Info("RV", "udp path error: " + ex.Message);
+        }
+
+        // 兼容旧路径：TCP 信令打洞（对部分非对称 NAT 环境仍可能生效）。
         string? brokerHost = RendezvousPunch.ResolveBrokerHost(serverUrl);
         if (!string.IsNullOrEmpty(brokerHost))
         {
@@ -1038,7 +1174,7 @@ public sealed class XingDuBridge : IDisposable
             if (punched != null)
             {
                 XingDuLogger.Shared.Info("RV", $"punch ok broker={brokerHost}:{RendezvousPunch.DefaultPort}");
-                return punched;
+                return TransportConnection.ForTcp(punched, "wan_direct", "tcp");
             }
             XingDuLogger.Shared.Info("RV", "punch failed");
         }
@@ -1530,18 +1666,21 @@ public sealed class XingDuBridge : IDisposable
         private byte[]? _latestMedia;
         private readonly SemaphoreSlim _signal = new(0, int.MaxValue);
         private readonly CancellationTokenSource _cts = new();
-        private readonly TcpClient _tcp;
+        private readonly TransportConnection _conn;
         private readonly SslStream _ssl;
         private int _disposed;
 
         public string Name { get; set; } = "";
         public string DeviceId { get; set; } = "";
+        public string LinkMode { get; set; } = "lan";
+        public string LinkTransport { get; set; } = "lan";
         public bool SilentClose { get; set; }
+        public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
         public CancellationToken CancellationToken => _cts.Token;
 
-        public PeerChannel(TcpClient tcp, SslStream ssl)
+        public PeerChannel(TransportConnection conn, SslStream ssl)
         {
-            _tcp = tcp;
+            _conn = conn;
             _ssl = ssl;
         }
 
@@ -1609,7 +1748,7 @@ public sealed class XingDuBridge : IDisposable
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             try { _cts.Cancel(); } catch { }
             try { _ssl.Dispose(); } catch { }
-            try { _tcp.Dispose(); } catch { }
+            try { _conn.Dispose(); } catch { }
             try { _signal.Dispose(); } catch { }
             try { _cts.Dispose(); } catch { }
         }

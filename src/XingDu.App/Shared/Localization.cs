@@ -1166,6 +1166,7 @@ public static class L10n
         ["tier.lan"] = ("局域网直连", "區域網路直連", "LAN Direct"),
         ["tier.p2p"] = ("P2P 直连", "P2P 直連", "P2P Direct"),
         ["tier.relay"] = ("中继保底", "中繼備援", "Relay"),
+        ["tier.relay_limited"] = ("中继（限速）", "中繼（限速）", "Relay (throttled)"),
         ["book.ticket_with_code"] = ("{0} (直连串)", "{0} (直連線串)", "{0} (Direct Link)"),
         ["book.ticket_only"] = ("跨网直连串 (XingDu://…)", "跨網直連線串 (XingDu://…)", "Direct Link (XingDu://...)"),
         ["book.default_pc"] = ("远程电脑", "遠端電腦", "Remote PC"),

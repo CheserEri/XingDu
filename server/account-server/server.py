@@ -37,6 +37,17 @@ RV_PORT = int(os.environ.get("XINGDU_RV_PORT", "39490"))
 RV_TLS_CERT = os.environ.get("XINGDU_RV_TLS_CERT", "/etc/letsencrypt/live/sanzhisan.xyz/fullchain.pem")
 RV_TLS_KEY = os.environ.get("XINGDU_RV_TLS_KEY", "/etc/letsencrypt/live/sanzhisan.xyz/privkey.pem")
 RV_HOST_TTL_MS = 60 * 1000
+# UDP side-channel broker: one-time UDP tickets (issued over HTTPS), light NAT endpoint
+# rendezvous for UDP hole punching, and ciphertext-only relay fallback (rate limited).
+UDP_HOST = os.environ.get("XINGDU_UDP_HOST", "0.0.0.0")
+UDP_PORT = int(os.environ.get("XINGDU_UDP_PORT", "39491"))
+UDP_TICKET_TTL_MS = 120 * 1000
+UDP_HOST_TTL_MS = 90 * 1000
+UDP_ROOM_TTL_MS = 120 * 1000
+UDP_RELAY_MAX_BPS = int(os.environ.get("XINGDU_RELAY_MAX_BPS", "4000000"))
+UDP_RELAY_MAX_ROOMS = int(os.environ.get("XINGDU_RELAY_MAX_ROOMS", "64"))
+UDP_RELAY_BURST_SECS = 0.25
+UDP_RELAY_MAX_PACKET = 1400
 
 PBKDF2_ITERATIONS = 100000
 SESSION_TTL_MS = 30 * 24 * 3600 * 1000
@@ -363,6 +374,8 @@ class Handler(BaseHTTPRequestHandler):
                         self.handle_report(conn, auth)
                     elif method == "POST" and action == "device/delete":
                         self.handle_device_delete(conn, auth)
+                    elif method == "POST" and action == "udp/ticket":
+                        self.handle_udp_ticket(auth)
                     elif method == "GET" and action == "device/wallpaper":
                         self.handle_device_wallpaper(conn, auth)
                     elif method == "GET" and action == "devices":
@@ -389,6 +402,38 @@ class Handler(BaseHTTPRequestHandler):
                 conn.close()
         except Exception as exc:  # noqa: BLE001
             self.send_error_json(500, "server_error", str(exc))
+
+    def handle_udp_ticket(self, auth):
+        """签发一次性 UDP 打洞/中继票据（通过已认证 HTTPS 获取，令牌不进入 UDP）。"""
+        try:
+            body = self.read_json() or {}
+        except Exception:
+            body = {}
+        role = str(body.get("role") or "").strip().lower()
+        if role not in ("host", "client"):
+            role = ""
+        now = now_ms()
+        ticket = secrets.token_hex(24)
+        with _udp_lock:
+            for key in [k for k, v in _udp_tickets.items() if v["expires_ms"] <= now]:
+                _udp_tickets.pop(key, None)
+            if len(_udp_tickets) > 4096:
+                oldest = sorted(_udp_tickets.items(), key=lambda kv: kv[1]["expires_ms"])[:1024]
+                for key, _ in oldest:
+                    _udp_tickets.pop(key, None)
+            _udp_tickets[ticket] = {
+                "account_id": auth["account_id"],
+                "role": role,
+                "expires_ms": now + UDP_TICKET_TTL_MS,
+            }
+        self.send_json(
+            {
+                "ok": True,
+                "ticket": ticket,
+                "udp_port": UDP_PORT,
+                "expires_at_ms": now + UDP_TICKET_TTL_MS,
+            }
+        )
 
     # ---------- handlers ----------
     def handle_register(self, conn):
@@ -659,6 +704,214 @@ class _RvHostEntry:
 _rv_lock = threading.Lock()
 _rv_hosts = {}  # (account_id, device_code) -> list[_RvHostEntry]
 
+_udp_lock = threading.Lock()
+_udp_tickets = {}  # ticket -> {"account_id", "role", "expires_ms"}
+_udp_hosts = {}  # (account_id, device_code) -> {"addr": (ip, port), "ts": ms}
+_udp_rooms = {}  # sid (int) -> relay/punch room state
+_udp_sock = None
+
+# UDP control protocol (ASCII, one datagram):
+#   host -> broker    XDC1 REG <ticket> <device_code>
+#   broker -> host    XDC1 OK <ttl_ms> | XDC1 ERR <reason>
+#   client -> broker  XDC1 QUERY <ticket> <target_device_code>
+#   broker -> client  XDC1 PEER <host_ip> <host_port> <sid> | XDC1 NOHOST | XDC1 BUSY | XDC1 ERR <reason>
+#   broker -> host    XDC1 PUNCH <sid> <client_ip> <client_port>
+# Relayed reliable-UDP datagrams use binary header starting with "XDUP"; the broker only reads
+# the 64-bit session id at bytes [4:12] and forwards the datagram verbatim to the paired peer.
+
+
+def _udp_reply(sock, addr, text: str) -> None:
+    try:
+        sock.sendto((text + "\n").encode("utf-8"), addr)
+    except Exception:
+        pass
+
+
+def _udp_consume_ticket(ticket: str, role: str):
+    now = now_ms()
+    with _udp_lock:
+        rec = _udp_tickets.get(ticket)
+        if not rec or int(rec["expires_ms"]) <= now:
+            _udp_tickets.pop(ticket, None)
+            return None
+        if rec.get("role") and rec["role"] != role:
+            return None
+        _udp_tickets.pop(ticket, None)
+        return rec
+
+
+def _udp_prune_locked(now: int) -> None:
+    for key in [k for k, v in _udp_hosts.items() if now - int(v["ts"]) > UDP_HOST_TTL_MS]:
+        _udp_hosts.pop(key, None)
+    for sid in [s for s, r in _udp_rooms.items() if now - int(r["last_ms"]) > UDP_ROOM_TTL_MS]:
+        _udp_rooms.pop(sid, None)
+    for key in [k for k, v in _udp_tickets.items() if int(v["expires_ms"]) <= now]:
+        _udp_tickets.pop(key, None)
+
+
+def _udp_handle_control(sock, data: bytes, addr) -> None:
+    try:
+        line = data.decode("utf-8", "replace").strip()
+    except Exception:
+        return
+    parts = line.split()
+    if len(parts) < 3 or parts[0] != "XDC1":
+        return
+    cmd = parts[1]
+    if cmd == "REG":
+        if len(parts) < 4:
+            _udp_reply(sock, addr, "XDC1 ERR protocol")
+            return
+        ticket = parts[2]
+        code = re.sub(r"\D", "", parts[3])[:16]
+        rec = _udp_consume_ticket(ticket, "host")
+        if not rec:
+            _udp_reply(sock, addr, "XDC1 ERR auth")
+            return
+        account_id = rec["account_id"]
+        device_id = _rv_device_by_code(account_id, code)
+        if not device_id:
+            _udp_reply(sock, addr, "XDC1 ERR nodevice")
+            return
+        now = now_ms()
+        with _udp_lock:
+            _udp_prune_locked(now)
+            key = (account_id, code)
+            _udp_hosts[key] = {"addr": (addr[0], addr[1]), "ts": now}
+            for room in _udp_rooms.values():
+                if room["host_key"] == key and now - int(room["last_ms"]) <= UDP_ROOM_TTL_MS:
+                    room["host_addr"] = (addr[0], addr[1])
+        _udp_reply(sock, addr, "XDC1 OK %d" % UDP_HOST_TTL_MS)
+        return
+    if cmd == "QUERY":
+        if len(parts) < 4:
+            _udp_reply(sock, addr, "XDC1 ERR protocol")
+            return
+        ticket = parts[2]
+        code = re.sub(r"\D", "", parts[3])[:16]
+        rec = _udp_consume_ticket(ticket, "client")
+        if not rec:
+            _udp_reply(sock, addr, "XDC1 ERR auth")
+            return
+        now = now_ms()
+        host_addr = None
+        sid = 0
+        with _udp_lock:
+            _udp_prune_locked(now)
+            key = (rec["account_id"], code)
+            host = _udp_hosts.get(key)
+            if not host or now - int(host["ts"]) > UDP_HOST_TTL_MS:
+                _udp_hosts.pop(key, None)
+            elif len(_udp_rooms) >= UDP_RELAY_MAX_ROOMS:
+                _udp_reply(sock, addr, "XDC1 BUSY")
+                return
+            else:
+                host_addr = tuple(host["addr"])
+                sid = secrets.randbits(63) | 1
+                while sid in _udp_rooms:
+                    sid = secrets.randbits(63) | 1
+                rate_bytes = max(1.0, UDP_RELAY_MAX_BPS / 8.0)
+                burst = max(4096.0, rate_bytes * UDP_RELAY_BURST_SECS)
+                _udp_rooms[sid] = {
+                    "account_id": rec["account_id"],
+                    "host_key": key,
+                    "host_addr": host_addr,
+                    "client_addr": (addr[0], addr[1]),
+                    "last_ms": now,
+                    "tokens": burst,
+                    "burst": burst,
+                    "rate": rate_bytes,
+                    "last_refill": time.monotonic(),
+                    "bytes": 0,
+                    "drops": 0,
+                }
+        if not host_addr:
+            _udp_reply(sock, addr, "XDC1 NOHOST")
+            return
+        _udp_reply(
+            sock,
+            host_addr,
+            "XDC1 PUNCH %d %s %d" % (sid, addr[0], addr[1]),
+        )
+        _udp_reply(sock, addr, "XDC1 PEER %s %d %d" % (host_addr[0], host_addr[1], sid))
+        return
+    _udp_reply(sock, addr, "XDC1 ERR protocol")
+
+
+def _udp_handle_relay(sock, data: bytes, addr) -> None:
+    if len(data) < 24 or len(data) > UDP_RELAY_MAX_PACKET or data[:4] != b"XDUP":
+        return
+    sid = int.from_bytes(data[4:12], "little")
+    now = now_ms()
+    mono = time.monotonic()
+    with _udp_lock:
+        room = _udp_rooms.get(sid)
+        if not room:
+            return
+        if now - int(room["last_ms"]) > UDP_ROOM_TTL_MS:
+            _udp_rooms.pop(sid, None)
+            return
+        src = (addr[0], addr[1])
+        if src == room["host_addr"]:
+            dst = room["client_addr"]
+        elif src == room["client_addr"]:
+            dst = room["host_addr"]
+        else:
+            return
+        # Per-session shared (both directions combined) token bucket limit.
+        elapsed = max(0.0, mono - room["last_refill"])
+        room["last_refill"] = mono
+        room["tokens"] = min(room["burst"], room["tokens"] + elapsed * room["rate"])
+        if room["tokens"] < len(data):
+            room["drops"] += 1
+            return
+        room["tokens"] -= len(data)
+        room["last_ms"] = now
+        room["bytes"] += len(data)
+    try:
+        sock.sendto(data, dst)
+    except Exception:
+        pass
+
+
+def _udp_broker_loop(sock) -> None:
+    sock.settimeout(1.0)
+    last_prune = 0.0
+    while True:
+        try:
+            data, addr = sock.recvfrom(2048)
+        except socket.timeout:
+            data = b""
+            addr = None
+        except OSError:
+            break
+        if addr is not None:
+            if data[:4] == b"XDUP":
+                _udp_handle_relay(sock, data, addr)
+            elif data[:5] == b"XDC1 ":
+                _udp_handle_control(sock, data, addr)
+        now_mono = time.monotonic()
+        if now_mono - last_prune >= 5.0:
+            last_prune = now_mono
+            with _udp_lock:
+                _udp_prune_locked(now_ms())
+
+
+def start_udp_broker():
+    global _udp_sock
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind((UDP_HOST, UDP_PORT))
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write("xingdu-udp-broker bind failed %s:%s: %s\n" % (UDP_HOST, UDP_PORT, exc))
+        return
+    _udp_sock = sock
+    threading.Thread(target=_udp_broker_loop, args=(sock,), name="xingdu-udp-broker", daemon=True).start()
+    sys.stderr.write(
+        "xingdu-udp-broker listening on %s:%s relay_max_bps=%d max_rooms=%d\n"
+        % (UDP_HOST, UDP_PORT, UDP_RELAY_MAX_BPS, UDP_RELAY_MAX_ROOMS)
+    )
+
 
 def _rv_account_from_token(token: str):
     if len(token) < 32:
@@ -885,6 +1138,7 @@ def start_rendezvous_broker():
 def main():
     ensure_schema()
     start_rendezvous_broker()
+    start_udp_broker()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
 

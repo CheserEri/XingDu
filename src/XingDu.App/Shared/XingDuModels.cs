@@ -110,6 +110,7 @@ public static class StreamNetworkTierExtensions
             "tailscale" => L10n.T(tier == StreamNetworkTier.WanDirect ? "tail.direct" : "tail.relay"),
             "iroh" when tier == StreamNetworkTier.WanDirect => L10n.T("tail.iroh"),
             "iroh" when tier == StreamNetworkTier.WanRelay => L10n.T("tail.XingDu"),
+            "relay" when tier == StreamNetworkTier.WanRelay => L10n.T("tier.relay_limited"),
             _ => tier.GetLabel()
         };
         return rtt > 0 ? $"{label} · {rtt}ms" : label;

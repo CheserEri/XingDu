@@ -49,6 +49,8 @@ public sealed record AccountAuthResult(bool Ok, string Token, string Username, s
 
 public sealed record AccountDevicesResult(bool Ok, List<AccountDeviceInfo> Devices, string Error, bool Unauthorized = false);
 
+public sealed record AccountUdpTicketResult(bool Ok, string Ticket, int UdpPort, string Error);
+
 public sealed class AccountApiClient
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(12) };
@@ -169,6 +171,35 @@ public sealed class AccountApiClient
         catch (Exception ex)
         {
             return new AccountDevicesResult(false, new(), NetworkError(ex));
+        }
+    }
+
+    /// <summary>通过已认证 HTTPS 申请一次性 UDP 打洞/中继票据（账号令牌不进入 UDP）。</summary>
+    public async Task<AccountUdpTicketResult> RequestUdpTicketAsync(string serverUrl, string token, string role)
+    {
+        try
+        {
+            var payload = JsonSerializer.Serialize(new Dictionary<string, object?> { ["role"] = role });
+            using var req = new HttpRequestMessage(HttpMethod.Post, Endpoint(serverUrl, "udp/ticket"))
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var resp = await Http.SendAsync(req);
+            string text = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+                return new AccountUdpTicketResult(false, "", 0, ParseError(text, (int)resp.StatusCode));
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            string ticket = root.TryGetProperty("ticket", out var tv) && tv.ValueKind == JsonValueKind.String ? tv.GetString() ?? "" : "";
+            int port = root.TryGetProperty("udp_port", out var pv) && pv.ValueKind == JsonValueKind.Number ? pv.GetInt32() : 39491;
+            if (string.IsNullOrWhiteSpace(ticket) || port <= 0 || port > 65535)
+                return new AccountUdpTicketResult(false, "", 0, "账户服务返回异常");
+            return new AccountUdpTicketResult(true, ticket, port, "");
+        }
+        catch (Exception ex)
+        {
+            return new AccountUdpTicketResult(false, "", 0, NetworkError(ex));
         }
     }
 
