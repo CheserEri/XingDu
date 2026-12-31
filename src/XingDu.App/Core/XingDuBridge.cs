@@ -152,6 +152,22 @@ public sealed class XingDuBridge : IDisposable
         return true;
     }
 
+    public bool SetDeviceName(string? deviceName)
+    {
+        if (_disposed) return false;
+        string trimmed = (deviceName ?? "").Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            trimmed = Environment.MachineName;
+        lock (_identity.Sync)
+        {
+            if (string.Equals(_identity.DeviceName, trimmed, StringComparison.Ordinal))
+                return true;
+            _identity.DeviceName = trimmed;
+        }
+        BridgeIdentityStore.Save(_identity);
+        return true;
+    }
+
     public int RevokeAllInboundTrust()
     {
         if (_disposed) return -1;

@@ -426,6 +426,15 @@ public partial class MainWindow : Window
                 : new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
             BottomStatusText.Text = _state.StatusLog;
 
+            // Local device name follows the user-configured name everywhere in the UI.
+            string localName = _state.LocalDeviceName;
+            if (DeviceListLocalName.Text != localName)
+                DeviceListLocalName.Text = localName;
+            if (HomeDeviceNameText.Text != localName)
+                HomeDeviceNameText.Text = localName;
+            if (!DeviceNameBox.IsKeyboardFocused && DeviceNameBox.Text != localName)
+                DeviceNameBox.Text = localName;
+
             // Hero Card: Host
             MyDeviceCodeText.Text = _state.MyFormattedDeviceCode;
             if (HostPinBox.Text != _state.HostPin)
@@ -1196,7 +1205,7 @@ public partial class MainWindow : Window
 
     private void RebuildDeviceBookPage()
     {
-        DeviceListLocalName.Text = Environment.MachineName;
+        DeviceListLocalName.Text = _state.LocalDeviceName;
         DeviceGroupHeaderText.Text = L10n.F("all.computer_group", _state.DeviceBook.Devices.Count + 1);
         AddDeviceBanner.Visibility = _hideAddDeviceBanner ? Visibility.Collapsed : Visibility.Visible;
 
@@ -1690,7 +1699,7 @@ public partial class MainWindow : Window
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            bmp.DecodePixelWidth = 960;
+            bmp.DecodePixelWidth = 1600;
             bmp.StreamSource = fs;
             bmp.EndInit();
             bmp.Freeze();
@@ -2125,17 +2134,20 @@ public partial class MainWindow : Window
     {
         var dev = CurrentDevice(_detailDeviceId);
         if (dev == null) return;
-        var sess = _state.GetSession(dev.Id);
         var menu = new ContextMenu();
-        if (sess?.IsConnected == true)
+        var miRefresh = new MenuItem { Header = L10n.T("detail.menu_refresh") };
+        miRefresh.Click += (_, _) =>
         {
-            var miDisconnect = new MenuItem { Header = L10n.T("detail.act_disconnect") };
-            miDisconnect.Click += (_, _) => _state.DisconnectSession(dev.Id);
-            menu.Items.Add(miDisconnect);
-            menu.Items.Add(new Separator());
-        }
+            _state.ProbeAllSavedDevicesNow();
+            if (_state.IsAccountLoggedIn) _ = _state.AccountSyncNowAsync();
+            SyncAllFromState();
+        };
+        var miRename = new MenuItem { Header = L10n.T("detail.menu_rename") };
+        miRename.Click += (_, _) => OpenEditDeviceDialog(CurrentDevice(dev.Id) ?? dev);
         var miDel = new MenuItem { Header = L10n.T("detail.menu_delete") };
         miDel.Click += (_, _) => _state.DeleteManagedDevice(CurrentDevice(dev.Id) ?? dev);
+        menu.Items.Add(miRefresh);
+        menu.Items.Add(miRename);
         menu.Items.Add(miDel);
         menu.PlacementTarget = target;
         menu.IsOpen = true;
@@ -2288,28 +2300,6 @@ public partial class MainWindow : Window
         if (_syncingUi || !IsInitialized) return;
         if ((HostAllowSwitch.IsChecked == true) != _state.IsHostRunning)
             ToggleHostWithAntiFraudCheck();
-    }
-
-    private void TopMenuBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu();
-        var miUpdate = new MenuItem { Header = L10n.T("top.menu_check_update") };
-        miUpdate.Click += (_, _) => ShowSoftwareUpdateDialog();
-        var miLogs = new MenuItem { Header = L10n.T("top.menu_logs") };
-        miLogs.Click += (_, _) => _state.RevealLogDirectoryInExplorer();
-        var miAbout = new MenuItem { Header = L10n.T("top.menu_about") };
-        miAbout.Click += (_, _) => System.Windows.MessageBox.Show(
-            this,
-            L10n.F("top.menu_about_text", AppVersion.Display, GithubRepoUrl),
-            "星渡",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
-        menu.Items.Add(miUpdate);
-        menu.Items.Add(miLogs);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(miAbout);
-        menu.PlacementTarget = TopMenuBtn;
-        menu.IsOpen = true;
     }
 
     private void HowAddDeviceBtn_Click(object sender, RoutedEventArgs e)
@@ -3049,6 +3039,20 @@ public partial class MainWindow : Window
     {
         if (_syncingUi || !IsInitialized) return;
         _state.MinimizeToTrayOnClose = MinimizeToTrayCheck.IsChecked == true;
+    }
+
+    private void DeviceNameBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        _state.SetLocalDeviceName(DeviceNameBox.Text);
+        DeviceNameBox.Text = _state.LocalDeviceName;
+        e.Handled = true;
+    }
+
+    private void DeviceNameSaveBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _state.SetLocalDeviceName(DeviceNameBox.Text);
+        DeviceNameBox.Text = _state.LocalDeviceName;
     }
 
     private void WanFormField_Changed(object sender, TextChangedEventArgs e)

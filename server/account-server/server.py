@@ -102,6 +102,12 @@ def ensure_schema() -> None:
                     window_start_ms INTEGER NOT NULL,
                     locked_until_ms INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS account_removed_devices (
+                    account_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    removed_at_ms INTEGER NOT NULL,
+                    PRIMARY KEY (account_id, device_id)
+                );
                 """
             )
             columns = {
@@ -332,6 +338,8 @@ class Handler(BaseHTTPRequestHandler):
                         self.send_json({"ok": True})
                     elif method == "POST" and action == "device/report":
                         self.handle_report(conn, auth)
+                    elif method == "POST" and action == "device/delete":
+                        self.handle_device_delete(conn, auth)
                     elif method == "GET" and action == "device/wallpaper":
                         self.handle_device_wallpaper(conn, auth)
                     elif method == "GET" and action == "devices":
@@ -478,6 +486,19 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     wallpaper_bytes = None
         now = now_ms()
+        removed = conn.execute(
+            "SELECT 1 FROM account_removed_devices WHERE account_id = ? AND device_id = ?",
+            (auth["account_id"], device_id),
+        ).fetchone()
+        if removed:
+            # 设备已被账户移除：注销其登录态，并清除标记，允许之后重新登录注册
+            conn.execute(
+                "DELETE FROM account_removed_devices WHERE account_id = ? AND device_id = ?",
+                (auth["account_id"], device_id),
+            )
+            conn.commit()
+            self.send_error_json(401, "device_removed", "该设备已从账户中移除，已退出登录")
+            return
         conn.execute(
             """INSERT INTO account_devices
                  (account_id, device_id, device_name, device_code, pin, host_running, platform, machine_id, updated_at_ms)
@@ -507,6 +528,37 @@ class Handler(BaseHTTPRequestHandler):
                    WHERE account_id = ? AND device_id = ?""",
                 (effective_hash, sqlite3.Binary(wallpaper_bytes), now, auth["account_id"], device_id),
             )
+        conn.commit()
+        self.send_json(
+            {
+                "ok": True,
+                "now_ms": now,
+                "username": auth["username"],
+                "devices": list_devices(conn, auth["account_id"], now),
+            }
+        )
+
+    def handle_device_delete(self, conn, auth):
+        body = self.read_json()
+        if not body:
+            self.send_error_json(400, "bad_request", "请求格式错误")
+            return
+        raw_device_id = body.get("device_id")
+        device_id = raw_device_id.strip()[:128] if isinstance(raw_device_id, str) else ""
+        if len(device_id) < 6:
+            self.send_error_json(400, "invalid_device", "设备标识无效")
+            return
+        now = now_ms()
+        conn.execute(
+            "DELETE FROM account_devices WHERE account_id = ? AND device_id = ?",
+            (auth["account_id"], device_id),
+        )
+        conn.execute(
+            """INSERT INTO account_removed_devices (account_id, device_id, removed_at_ms)
+               VALUES (?, ?, ?)
+               ON CONFLICT(account_id, device_id) DO UPDATE SET removed_at_ms = excluded.removed_at_ms""",
+            (auth["account_id"], device_id, now),
+        )
         conn.commit()
         self.send_json(
             {

@@ -238,10 +238,6 @@
             <!-- Top Icon Bar -->
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="DraggableTopRegion_MouseLeftButtonDown">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">
-                    <Button x:Name="TopMenuBtn" Style="{StaticResource UuIconButtonStyle}" Content="&#xE700;" Click="TopMenuBtn_Click" ToolTip="{DynamicResource L_top_menu_tip}" />
-
-                    <Border Width="1" Height="18" Background="{StaticResource DividerBrush}" Margin="6,0" />
-
                     <Button Style="{StaticResource WindowCaptionBtnStyle}" Click="MinimizeWindow_Click" ToolTip="{DynamicResource L_win_minimize}">
                         <Canvas Width="10" Height="10">
                             <Path Data="M 0,5 H 10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
@@ -278,22 +274,20 @@
                         </StackPanel>
 
                         <StackPanel x:Name="DetailContentPanel">
-                            <!-- Header: online pill + name + more -->
-                            <Grid Margin="0,0,0,14">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Border x:Name="DetailOnlinePill" CornerRadius="11" Padding="8,3" Background="{StaticResource OnlineGreenSoft}" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Ellipse x:Name="DetailOnlineDot" Width="7" Height="7" Fill="{StaticResource OnlineDotBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="DetailOnlineLabel" Text="{DynamicResource L_detail_online}" FontSize="12" FontWeight="Medium" Foreground="{StaticResource OnlineGreen}" />
-                                        </StackPanel>
-                                    </Border>
-                                    <TextBlock x:Name="DetailDeviceName" Text="—" FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="440" />
-                                </StackPanel>
-                                <Button x:Name="DetailMoreBtn" Content="&#xE712;" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource UuIconButtonStyle}" Click="DetailMoreBtn_Click" />
-                            </Grid>
+                            <!-- Header: online pill + name + menu -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+                                <Border x:Name="DetailOnlinePill" CornerRadius="11" Padding="8,3" Background="{StaticResource OnlineGreenSoft}" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="DetailOnlineDot" Width="7" Height="7" Fill="{StaticResource OnlineDotBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="DetailOnlineLabel" Text="{DynamicResource L_detail_online}" FontSize="12" FontWeight="Medium" Foreground="{StaticResource OnlineGreen}" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock x:Name="DetailDeviceName" Text="—" FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="440" />
+                                <Button x:Name="DetailMoreBtn" Content="&#xE712;" Margin="2,0,0,0" VerticalAlignment="Center" Style="{StaticResource UuIconButtonStyle}" Click="DetailMoreBtn_Click" ToolTip="{DynamicResource L_detail_act_more}" />
+                            </StackPanel>
 
                             <!-- Hero preview -->
-                            <Border x:Name="DetailHero" Height="300" CornerRadius="10" ClipToBounds="True" BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
+                            <Border x:Name="DetailHero" Height="300" CornerRadius="10,10,0,0" ClipToBounds="True" BorderBrush="{StaticResource CardBorder}" BorderThickness="1,1,1,0">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                         <GradientStop Color="#ECF4FF" Offset="0" />
@@ -302,7 +296,7 @@
                                     </LinearGradientBrush>
                                 </Border.Background>
                                 <Grid>
-                                    <Image x:Name="DetailHeroWallpaper" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <Image x:Name="DetailHeroWallpaper" Stretch="UniformToFill" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" />
                                     <TextBlock x:Name="DetailHeroGlyph" Text="&#xE977;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="190" Foreground="#FFFFFF" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     <Border x:Name="DetailHeroShade" Visibility="Collapsed" IsHitTestVisible="False">
                                         <Border.Background>
@@ -314,10 +308,10 @@
                                         </Border.Background>
                                     </Border>
                                     <Border x:Name="DetailHeroConnectedDim" Background="#66000000" Visibility="Collapsed" IsHitTestVisible="False" />
-                                    <Button x:Name="DetailEnterDesktopBtn" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18" Padding="14,8" Background="#FFFFFF" Foreground="{StaticResource AccentBrush}" BorderBrush="#FFFFFF" BorderThickness="1" Style="{StaticResource SecondaryButtonStyle}" Click="DetailEnterDesktopBtn_Click">
+                                    <Button x:Name="DetailEnterDesktopBtn" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="14,8" Background="Transparent" BorderThickness="0" Style="{StaticResource SecondaryButtonStyle}" Click="DetailEnterDesktopBtn_Click">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{StaticResource AccentBrush}" />
-                                            <TextBlock x:Name="DetailEnterDesktopBtnText" Text="{DynamicResource L_detail_enter_desktop}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="DetailEnterDesktopBtnText" Text="{DynamicResource L_detail_enter_desktop}" FontSize="18" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                                            <TextBlock Text="&#xE72A;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="#FFFFFF" Margin="6,0,0,0" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                     <StackPanel x:Name="DetailHeroNameStack" VerticalAlignment="Bottom" Margin="20,0,20,18">
@@ -343,7 +337,7 @@
                             </Border>
 
                             <!-- Action bar (UU Remote style) -->
-                            <Border Background="#FFFFFF" BorderBrush="{StaticResource CardBorder}" BorderThickness="1" CornerRadius="10" Margin="0,12,0,0" Height="54">
+                            <Border Background="#FFFFFF" BorderBrush="{StaticResource CardBorder}" BorderThickness="1,0,1,1" CornerRadius="0,0,10,10" Margin="0" Height="54">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -442,6 +436,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="{DynamicResource L_assist_local_card}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="HomeDeviceNameText" Text="" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="280" />
                                         <Border x:Name="HomeServiceBadge"
                                                 Margin="8,0,0,0"
                                                 Padding="6,2"
@@ -1290,6 +1285,40 @@
                         <!-- ================= 常规 ================= -->
                         <ScrollViewer x:Name="SettingsPanelGeneral" VerticalScrollBarVisibility="Auto">
                             <StackPanel>
+                                <TextBlock Text="{DynamicResource L_settings_section_device}" Style="{StaticResource SettingsSectionCaptionStyle}" Margin="2,0,0,8" />
+                                <Border Style="{StaticResource CardBorderStyle}" Padding="20,4">
+                                    <Grid Margin="0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
+                                            <TextBlock Text="&#xE7F4;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="0,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{DynamicResource L_sec_device_name}" Style="{StaticResource SettingsRowTextStyle}" />
+                                            <TextBlock Text="{DynamicResource L_sec_device_name_hint}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBox x:Name="DeviceNameBox"
+                                                     Width="200"
+                                                     Height="32"
+                                                     FontSize="12.5"
+                                                     Style="{StaticResource RoundedTextBoxStyle}"
+                                                     views:UiAssist.Placeholder="{DynamicResource L_sec_device_name_ph}"
+                                                     KeyDown="DeviceNameBox_KeyDown" />
+                                            <Button x:Name="DeviceNameSaveBtn"
+                                                    Content="{DynamicResource L_sec_device_name_save}"
+                                                    Margin="8,0,0,0"
+                                                    Padding="14,5"
+                                                    FontSize="12"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Click="DeviceNameSaveBtn_Click" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
                                 <TextBlock Text="{DynamicResource L_settings_section_startup}" Style="{StaticResource SettingsSectionCaptionStyle}" Margin="2,0,0,8" />
                                 <Border Style="{StaticResource CardBorderStyle}" Padding="20,4">
                                     <StackPanel>

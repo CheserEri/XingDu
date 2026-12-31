@@ -137,6 +137,8 @@ public static class XingDuServiceConstants
                     cfg.PreventDisplaySleep = ps.GetBoolean();
                 if (root.TryGetProperty("AppLanguage", out var lang) && lang.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(lang.GetString()))
                     cfg.AppLanguage = lang.GetString()!.Trim();
+                if (root.TryGetProperty("DeviceName", out var dn) && dn.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(dn.GetString()))
+                    cfg.DeviceName = dn.GetString()!.Trim();
 
                 cfg.AutoStartHost = true;
                 ServiceHostConfigStore.Save(ServiceHostConfigPath, cfg);
@@ -176,6 +178,7 @@ public sealed class ServiceHostConfigModel
     public bool HoverCursorSync { get; set; } = true;
     public bool PreventDisplaySleep { get; set; } = true;
     public string AppLanguage { get; set; } = "system";
+    public string DeviceName { get; set; } = "";
     public WanConfigModel? WanConfig { get; set; }
 }
 
@@ -246,6 +249,7 @@ public sealed class ServiceHostConfigPatch
     [JsonPropertyName("hover_cursor")] public bool? HoverCursorSync { get; set; }
     [JsonPropertyName("prevent_sleep")] public bool? PreventDisplaySleep { get; set; }
     [JsonPropertyName("app_language")] public string? AppLanguage { get; set; }
+    [JsonPropertyName("device_name")] public string? DeviceName { get; set; }
     [JsonPropertyName("wan_config")] public WanConfigModel? WanConfig { get; set; }
     [JsonPropertyName("require_pin_always")] public bool? RequirePinAlways { get; set; }
 }

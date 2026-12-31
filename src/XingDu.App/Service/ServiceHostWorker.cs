@@ -137,7 +137,10 @@ public sealed class ServiceHostWorker : IDisposable
         _lastStatusLog = L10n.T("status.ready");
 
         _hostBridge = new XingDuBridge(configDir: _configDir);
+        if (!string.IsNullOrWhiteSpace(_cfg.DeviceName))
+            _hostBridge.SetDeviceName(_cfg.DeviceName);
         _cachedIdentity = _hostBridge.GetIdentitySnapshot();
+        _captureManager.HostDisplayName = _cachedIdentity?.DeviceName ?? _cfg.DeviceName;
 
         if (_cfg.WanConfig != null)
         {
@@ -599,7 +602,7 @@ public sealed class ServiceHostWorker : IDisposable
             await _appListPushGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                var apps = WindowCatalog.BuildHostAppSummaries(includeInstalled, _mobileViewport);
+                var apps = WindowCatalog.BuildHostAppSummaries(includeInstalled, _mobileViewport, _cachedIdentity?.DeviceName ?? _captureManager.HostDisplayName);
                 _hostBridge.SendAppList(apps);
                 XingDuLogger.Shared.Info("HOST", $"sent app list count={apps.Count} system={_runningAsSystem}");
                 _ = _dispatcher.BeginInvoke(() =>
@@ -959,6 +962,14 @@ public sealed class ServiceHostWorker : IDisposable
         {
             _cfg.AppLanguage = p.AppLanguage.Trim();
             L10n.Initialize(_cfg.AppLanguage);
+        }
+        if (p.DeviceName != null)
+        {
+            _cfg.DeviceName = p.DeviceName.Trim();
+            _hostBridge.SetDeviceName(_cfg.DeviceName);
+            var snap = _hostBridge.GetIdentitySnapshot();
+            if (snap != null) _captureManager.HostDisplayName = snap.DeviceName;
+            RefreshIdentitySnapshot();
         }
         if (p.WanConfig != null)
         {

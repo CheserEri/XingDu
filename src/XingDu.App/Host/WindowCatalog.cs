@@ -399,7 +399,8 @@ public static partial class WindowCatalog
 
     public static List<RemoteAppSummary> BuildHostAppSummaries(
         bool includeInstalled = false,
-        MobileViewportCoordinator? zoomCoord = null
+        MobileViewportCoordinator? zoomCoord = null,
+        string? hostName = null
     )
     {
         var normalWins = FetchNormalWindows();
@@ -512,8 +513,11 @@ public static partial class WindowCatalog
             }
         }
 
-        string hostName = "PC";
-        try { hostName = Environment.MachineName; } catch { }
+        string resolvedHostName = !string.IsNullOrWhiteSpace(hostName) ? hostName!.Trim() : "PC";
+        if (string.IsNullOrWhiteSpace(hostName))
+        {
+            try { resolvedHostName = Environment.MachineName; } catch { }
+        }
 
         string deskIcon = "";
         try { deskIcon = IconCompositor.GenerateDesktopIconBase64(); } catch { }
@@ -521,7 +525,7 @@ public static partial class WindowCatalog
         apps.Insert(0, new RemoteAppSummary
         {
             BundleId = MultiWindowCaptureManager.FullDesktopBundleId,
-            Name = L10n.F("host.cat_full_desktop", hostName),
+            Name = L10n.F("host.cat_full_desktop", resolvedHostName),
             Pid = 0,
             WindowCount = 1,
             IconPngB64 = deskIcon,

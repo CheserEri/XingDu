@@ -52,6 +52,8 @@ public sealed class UserPrefsModel
     public string AccountUsername { get; set; } = "";
     public string AccountToken { get; set; } = "";
     public bool AccountAutoHost { get; set; } = true;
+    public string DeviceName { get; set; } = "";
+    public List<string> RemovedAccountDeviceIds { get; set; } = new();
 }
 
 /// <summary>
@@ -708,6 +710,50 @@ public sealed class AppState : ObservableBase, IDisposable
         private set => SetField(ref _myHostTicket, value);
     }
 
+    public string LocalDeviceName
+    {
+        get
+        {
+            string configured = (_prefs.DeviceName ?? "").Trim();
+            if (!string.IsNullOrEmpty(configured)) return configured;
+            string runtime = (_myDeviceName ?? "").Trim();
+            return string.IsNullOrEmpty(runtime) ? Environment.MachineName : runtime;
+        }
+    }
+
+    public bool SetLocalDeviceName(string? name)
+    {
+        string trimmed = (name ?? "").Trim();
+        if (trimmed.Length > 64) trimmed = trimmed[..64];
+        string effective = string.IsNullOrEmpty(trimmed) ? Environment.MachineName : trimmed;
+        _prefs.DeviceName = string.IsNullOrEmpty(trimmed) ? "" : trimmed;
+        SavePrefs();
+
+        bool ok = ApplyLocalDeviceNameToBridges(effective);
+        _myDeviceName = effective;
+        CaptureManager.HostDisplayName = effective;
+        if (IsServiceModeActive)
+            PushServicePatchIfActive(new ServiceHostConfigPatch { DeviceName = effective });
+        else
+            RefreshIdentitySnapshot();
+
+        OnPropertyChanged(nameof(LocalDeviceName));
+        StatusLog = L10n.F("state.device_name_saved", effective);
+        StateMutated?.Invoke();
+        if (IsAccountLoggedIn) _ = AccountSyncNowAsync();
+        return ok;
+    }
+
+    private bool ApplyLocalDeviceNameToBridges(string effectiveName)
+    {
+        bool ok = HostBridge.SetDeviceName(effectiveName);
+        ProbeBridge.SetDeviceName(effectiveName);
+        DiagBridge.SetDeviceName(effectiveName);
+        foreach (var s in _sessions.Values)
+            s.Bridge.SetDeviceName(effectiveName);
+        return ok;
+    }
+
     private string _coordStatusText = L10n.T("host.coord_off");
     private string _rawCoordStatus = "";
     public string CoordStatusText
@@ -933,6 +979,12 @@ public sealed class AppState : ObservableBase, IDisposable
         HostBridge = new XingDuBridge(configDir: customConfigDir);
         ProbeBridge = new XingDuBridge(configDir: customConfigDir);
         DiagBridge = new XingDuBridge(configDir: customConfigDir);
+        if (!string.IsNullOrWhiteSpace(_prefs.DeviceName))
+        {
+            string configuredName = _prefs.DeviceName.Trim();
+            ApplyLocalDeviceNameToBridges(configuredName);
+            CaptureManager.HostDisplayName = configuredName;
+        }
         HostBridge.SetRequirePinAlways(_prefs.HostVerifyMode != "trusted_bypass");
         DeviceBook = new DeviceBookStore(appDataDir);
         SyncHostDiagState();
@@ -1650,6 +1702,77 @@ public sealed class AppState : ObservableBase, IDisposable
         PurgeDiagnosticsCache(device.Id);
         StatusLog = L10n.F("state.deleted_device", device.Alias);
         OnSessionStatsChanged();
+        if (!string.IsNullOrWhiteSpace(device.AccountDeviceId) && IsAccountLoggedIn)
+        {
+            _prefs.RemovedAccountDeviceIds ??= new List<string>();
+            if (!_prefs.RemovedAccountDeviceIds.Contains(device.AccountDeviceId))
+            {
+                _prefs.RemovedAccountDeviceIds.Add(device.AccountDeviceId);
+                SavePrefs();
+            }
+            _ = DeleteAccountDeviceOnServerAsync(device.AccountDeviceId);
+        }
+    }
+
+    private List<AccountDeviceInfo> FilterRemovedAccountDevices(List<AccountDeviceInfo> devices)
+    {
+        _prefs.RemovedAccountDeviceIds ??= new List<string>();
+        if (_prefs.RemovedAccountDeviceIds.Count == 0) return devices;
+        var presentIds = new HashSet<string>(devices.Select(d => d.DeviceId), StringComparer.Ordinal);
+        if (_prefs.RemovedAccountDeviceIds.RemoveAll(id => !presentIds.Contains(id)) > 0)
+            SavePrefs();
+        return devices.Where(d => !_prefs.RemovedAccountDeviceIds.Contains(d.DeviceId)).ToList();
+    }
+
+    private async Task DeleteAccountDeviceOnServerAsync(string accountDeviceId)
+    {
+        if (!IsAccountLoggedIn) return;
+        try
+        {
+            var res = await _accountApi.DeleteDeviceAsync(_accountServerUrl, _accountToken, accountDeviceId);
+            if (res.Unauthorized)
+            {
+                ClearAccountSessionState(res.Error);
+                return;
+            }
+            if (!res.Ok)
+            {
+                AccountErrorText = res.Error;
+                StateMutated?.Invoke();
+                return;
+            }
+            _prefs.RemovedAccountDeviceIds?.Remove(accountDeviceId);
+            SavePrefs();
+            string selfMachineId = MachineIdentity.MachineId;
+            var visibleDevices = FilterRemovedAccountDevices(res.Devices);
+            DeviceBook.SyncAccountDevices(visibleDevices, _myDeviceId, selfMachineId);
+            AccountErrorText = "";
+            StateMutated?.Invoke();
+            _ = SyncAccountDeviceCoversAsync(visibleDevices, selfMachineId);
+        }
+        catch (Exception ex)
+        {
+            XingDuLogger.Shared.Info("ACCOUNT", $"delete device failed: {ex.Message}");
+        }
+    }
+
+    private void ClearAccountSessionState(string error)
+    {
+        _accountToken = "";
+        _accountUsername = "";
+        _prefs.AccountToken = "";
+        _prefs.AccountUsername = "";
+        _prefs.RemovedAccountDeviceIds = new List<string>();
+        SavePrefs();
+        DeviceBook.ClearAccountDevices();
+        AccountErrorText = error;
+        AccountStatusText = "";
+        _accountPeerOnlineCount = 0;
+        OnPropertyChanged(nameof(AccountToken));
+        OnPropertyChanged(nameof(AccountUsername));
+        OnPropertyChanged(nameof(IsAccountLoggedIn));
+        OnPropertyChanged(nameof(AccountDisplayLabel));
+        StateMutated?.Invoke();
     }
 
     private RemotePeerSession EnsureSession(ManagedRemoteDevice device)
@@ -2136,6 +2259,7 @@ public sealed class AppState : ObservableBase, IDisposable
         _prefs.AccountServerUrl = _accountServerUrl;
         _prefs.AccountUsername = username;
         _prefs.AccountToken = token;
+        _prefs.RemovedAccountDeviceIds = new List<string>();
         SavePrefs();
         OnPropertyChanged(nameof(AccountServerUrl));
         OnPropertyChanged(nameof(AccountUsername));
@@ -2184,6 +2308,7 @@ public sealed class AppState : ObservableBase, IDisposable
         _accountPeerOnlineCount = 0;
         _prefs.AccountToken = "";
         _prefs.AccountUsername = "";
+        _prefs.RemovedAccountDeviceIds = new List<string>();
         SavePrefs();
         DeviceBook.ClearAccountDevices();
         OnPropertyChanged(nameof(AccountToken));
@@ -2252,20 +2377,7 @@ public sealed class AppState : ObservableBase, IDisposable
                 selfMachineId);
             if (res.Unauthorized)
             {
-                _accountToken = "";
-                _accountUsername = "";
-                _prefs.AccountToken = "";
-                _prefs.AccountUsername = "";
-                SavePrefs();
-                DeviceBook.ClearAccountDevices();
-                AccountErrorText = res.Error;
-                AccountStatusText = "";
-                _accountPeerOnlineCount = 0;
-                OnPropertyChanged(nameof(AccountToken));
-                OnPropertyChanged(nameof(AccountUsername));
-                OnPropertyChanged(nameof(IsAccountLoggedIn));
-                OnPropertyChanged(nameof(AccountDisplayLabel));
-                StateMutated?.Invoke();
+                ClearAccountSessionState(res.Error);
                 return;
             }
             if (!res.Ok)
@@ -2283,13 +2395,14 @@ public sealed class AppState : ObservableBase, IDisposable
                 _serverWallpaperHash = localWallpaperHash;
             else
                 _serverWallpaperHash = serverSelfWallpaperHash;
-            DeviceBook.SyncAccountDevices(res.Devices, _myDeviceId, selfMachineId);
-            int peerOnline = res.Devices.Count(d => d.DeviceId != _myDeviceId && !IsSameMachine(d, selfMachineId) && d.Online);
+            var visibleDevices = FilterRemovedAccountDevices(res.Devices);
+            DeviceBook.SyncAccountDevices(visibleDevices, _myDeviceId, selfMachineId);
+            int peerOnline = visibleDevices.Count(d => d.DeviceId != _myDeviceId && !IsSameMachine(d, selfMachineId) && d.Online);
             XingDuLogger.Shared.Info("ACCOUNT", $"synced book={DeviceBook.Devices.Count} peers_online={peerOnline}");
             AccountPeerOnlineCount = peerOnline;
             AccountStatusText = L10n.F("account.synced_peers", AccountPeerOnlineCount);
             StateMutated?.Invoke();
-            _ = SyncAccountDeviceCoversAsync(res.Devices, selfMachineId);
+            _ = SyncAccountDeviceCoversAsync(visibleDevices, selfMachineId);
         }
         catch (Exception ex)
         {
@@ -2452,6 +2565,7 @@ public sealed class AppState : ObservableBase, IDisposable
         HoverCursorSync = _hoverCursorSync,
         PreventDisplaySleep = _preventDisplaySleep,
         AppLanguage = L10n.Selection.ToCode(),
+        DeviceName = LocalDeviceName,
         RequirePinAlways = RequirePinAlways,
         WanConfig = CurrentWanConfigModel()
     };
@@ -2937,7 +3051,7 @@ public sealed class AppState : ObservableBase, IDisposable
             await _appListPushGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                var apps = WindowCatalog.BuildHostAppSummaries(includeInstalled, MobileViewport);
+                var apps = WindowCatalog.BuildHostAppSummaries(includeInstalled, MobileViewport, LocalDeviceName);
                 HostBridge.SendAppList(apps);
                 XingDuLogger.Shared.Info("HOST", $"sent app list count={apps.Count} admin={IsRunningAsAdministrator}");
 

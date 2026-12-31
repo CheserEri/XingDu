@@ -210,6 +210,32 @@ public sealed class AccountApiClient
         }
     }
 
+    public async Task<AccountDevicesResult> DeleteDeviceAsync(string serverUrl, string token, string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return new AccountDevicesResult(false, new(), "设备标识无效");
+        try
+        {
+            var payload = JsonSerializer.Serialize(new Dictionary<string, object?> { ["device_id"] = deviceId });
+            using var req = new HttpRequestMessage(HttpMethod.Post, Endpoint(serverUrl, "device/delete"))
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var resp = await Http.SendAsync(req);
+            string text = await resp.Content.ReadAsStringAsync();
+            if (resp.IsSuccessStatusCode)
+            {
+                var data = JsonSerializer.Deserialize<AccountDeviceListResponse>(text, JsonOpts);
+                return new AccountDevicesResult(true, data?.Devices ?? new(), "");
+            }
+            return new AccountDevicesResult(false, new(), ParseError(text, (int)resp.StatusCode), resp.StatusCode == System.Net.HttpStatusCode.Unauthorized);
+        }
+        catch (Exception ex)
+        {
+            return new AccountDevicesResult(false, new(), NetworkError(ex));
+        }
+    }
+
     private static string ParseError(string responseText, int statusCode)
     {
         try

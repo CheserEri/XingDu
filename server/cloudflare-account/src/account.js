@@ -78,6 +78,14 @@ async function ensureAccountSchema(env) {
         PRIMARY KEY (account_id, device_id)
       )
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS account_removed_devices (
+        account_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        removed_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (account_id, device_id)
+      )
+    `),
   ]);
   accountSchemaReady = true;
 }
@@ -352,6 +360,19 @@ async function handleReportDevice(request, env, auth) {
   const hostRunning = body.host_running === true || body.host_running === 1 ? 1 : 0;
   const now = Date.now();
 
+  const removed = await env.DB
+    .prepare("SELECT 1 FROM account_removed_devices WHERE account_id = ? AND device_id = ?")
+    .bind(auth.accountId, deviceId)
+    .first();
+  if (removed) {
+    // 设备已被账户移除：注销其登录态，并清除标记，允许之后重新登录注册
+    await env.DB
+      .prepare("DELETE FROM account_removed_devices WHERE account_id = ? AND device_id = ?")
+      .bind(auth.accountId, deviceId)
+      .run();
+    return accountError(401, "device_removed", "该设备已从账户中移除，已退出登录");
+  }
+
   await env.DB
     .prepare(
       `INSERT INTO account_devices
@@ -368,6 +389,28 @@ async function handleReportDevice(request, env, auth) {
     .bind(auth.accountId, deviceId, deviceName, deviceCode, pin, hostRunning, platform, now)
     .run();
 
+  const devices = await listAccountDevices(env, auth.accountId, now);
+  return accountJson({ ok: true, now_ms: now, username: auth.username, devices });
+}
+
+async function handleDeleteDevice(request, env, auth) {
+  const body = await readJsonBody(request);
+  if (!body) return accountError(400, "bad_request", "请求格式错误");
+  const deviceId = typeof body.device_id === "string" ? body.device_id.trim().slice(0, 128) : "";
+  if (deviceId.length < 6) return accountError(400, "invalid_device", "设备标识无效");
+  const now = Date.now();
+  await env.DB
+    .prepare("DELETE FROM account_devices WHERE account_id = ? AND device_id = ?")
+    .bind(auth.accountId, deviceId)
+    .run();
+  await env.DB
+    .prepare(
+      `INSERT INTO account_removed_devices (account_id, device_id, removed_at_ms)
+       VALUES (?, ?, ?)
+       ON CONFLICT(account_id, device_id) DO UPDATE SET removed_at_ms = excluded.removed_at_ms`
+    )
+    .bind(auth.accountId, deviceId, now)
+    .run();
   const devices = await listAccountDevices(env, auth.accountId, now);
   return accountJson({ ok: true, now_ms: now, username: auth.username, devices });
 }
@@ -396,6 +439,8 @@ export async function handleAccountRoute(request, url, path, env) {
     if (method === "POST" && action === "logout") return await handleLogout(request, env, auth);
     if (method === "POST" && action === "device/report")
       return await handleReportDevice(request, env, auth);
+    if (method === "POST" && action === "device/delete")
+      return await handleDeleteDevice(request, env, auth);
     if (method === "GET" && action === "devices") return await handleListDevices(env, auth);
     if (method === "GET" && action === "me")
       return accountJson({ ok: true, username: auth.username, account_id: auth.accountId });

@@ -121,21 +121,34 @@ public static class DesktopWallpaperProvider
         if (pixelWidth <= 0 || pixelHeight <= 0)
             return null;
 
-        const double maxWidth = 720;
-        const double maxHeight = 450;
+        const double maxWidth = 1920;
+        const double maxHeight = 1080;
+        const int maxJpegBytes = 1_200_000;
         double scale = Math.Min(1.0, Math.Min(maxWidth / pixelWidth, maxHeight / pixelHeight));
-        BitmapSource source = frame;
-        if (scale < 0.999)
+        byte[]? fallback = null;
+        // 在服务端上限（1.3MB）内尽量保留高清画质：先按 1080p 输出，超出体积时逐级降低质量/分辨率
+        for (int pass = 0; pass < 6; pass++)
         {
-            var scaled = new TransformedBitmap(frame, new ScaleTransform(scale, scale));
-            scaled.Freeze();
-            source = scaled;
+            BitmapSource source = frame;
+            if (scale < 0.999)
+            {
+                var scaled = new TransformedBitmap(frame, new ScaleTransform(scale, scale));
+                scaled.Freeze();
+                source = scaled;
+            }
+            foreach (int quality in new[] { 90, 82, 74, 66, 58 })
+            {
+                var encoder = new JpegBitmapEncoder { QualityLevel = quality };
+                encoder.Frames.Add(BitmapFrame.Create(source));
+                using var ms = new MemoryStream();
+                encoder.Save(ms);
+                byte[] bytes = ms.ToArray();
+                fallback = bytes;
+                if (bytes.Length <= maxJpegBytes)
+                    return bytes;
+            }
+            scale = scale < 0.999 ? scale * 0.85 : 0.85;
         }
-
-        var encoder = new JpegBitmapEncoder { QualityLevel = 72 };
-        encoder.Frames.Add(BitmapFrame.Create(source));
-        using var ms = new MemoryStream();
-        encoder.Save(ms);
-        return ms.ToArray();
+        return fallback;
     }
 }

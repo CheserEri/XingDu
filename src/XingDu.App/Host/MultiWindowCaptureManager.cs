@@ -56,6 +56,7 @@ public sealed class MultiWindowCaptureManager : IDisposable
 
     public HostAudioStreamer AudioStreamer { get; } = new();
     public Dispatcher? UiDispatcher { get; set; }
+    public string HostDisplayName { get; set; } = Environment.MachineName;
     public ScreenCaptureEngine.EncodedFrameHandler? OnEncodedFrame { get; set; }
     public HostAudioStreamer.EncodedAudioHandler? OnEncodedAudio
     {
@@ -717,7 +718,7 @@ public sealed class MultiWindowCaptureManager : IDisposable
                 RelY = 0,
                 Width = _fullDesktopLogicalSize.W,
                 Height = _fullDesktopLogicalSize.H,
-                Title = L10n.F("host.cap_desktop_title", Environment.MachineName),
+                Title = L10n.F("host.cap_desktop_title", HostDisplayName),
                 IconPngB64 = null
             });
         }
