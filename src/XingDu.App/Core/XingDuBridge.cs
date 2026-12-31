@@ -270,12 +270,28 @@ public sealed class XingDuBridge : IDisposable
     public void SetAccountLink(string? serverUrl, string? token, string? deviceCode)
     {
         if (_disposed) return;
+        RendezvousHostLoop? staleLoop = null;
         lock (_sync)
         {
-            _accountServerUrl = serverUrl ?? "";
-            _accountToken = token ?? "";
-            _accountDeviceCode = deviceCode ?? "";
+            string url = serverUrl ?? "";
+            string tok = token ?? "";
+            string code = deviceCode ?? "";
+            bool changed =
+                !string.Equals(_accountServerUrl, url, StringComparison.Ordinal) ||
+                !string.Equals(_accountToken, tok, StringComparison.Ordinal) ||
+                !string.Equals(_accountDeviceCode, code, StringComparison.Ordinal);
+            _accountServerUrl = url;
+            _accountToken = tok;
+            _accountDeviceCode = code;
+            // 账户身份（设备码/令牌/服务地址）变化时，旧的登记已失效，必须重建信令循环，
+            // 否则会继续以旧设备码挂在信令服务器上，远端按账号设备码查不到本机端点。
+            if (changed && _hostRvLoop != null)
+            {
+                staleLoop = _hostRvLoop;
+                _hostRvLoop = null;
+            }
         }
+        staleLoop?.Dispose();
         EnsureHostRendezvous();
     }
 

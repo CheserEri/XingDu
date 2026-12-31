@@ -643,6 +643,7 @@ public sealed class AppState : ObservableBase, IDisposable
     private bool _isApplyingHostPin;
     private bool _servicePollInFlight;
     private bool _serviceInitialSyncDone;
+    private bool _serviceProbeCompleted;
     private bool _userStartupChecked;
     private bool _cachedUserStartupEnabled;
     private ulong _lastServiceLogId;
@@ -2376,6 +2377,14 @@ public sealed class AppState : ObservableBase, IDisposable
         _accountSyncInFlight = true;
         try
         {
+            // 首次同步前先等服务状态探测落地，避免在服务模式下先用用户态身份上报/登记信令，
+            // 造成账号里短暂出现重复设备且信令以错误设备码登记。
+            if (!_serviceProbeCompleted && string.IsNullOrWhiteSpace(_customConfigDir))
+            {
+                _ = RefreshServiceStateAsync(initialSync: true);
+                for (int i = 0; i < 40 && !_serviceProbeCompleted; i++)
+                    await Task.Delay(50);
+            }
             // 服务模式激活时，对外广播/监听的被控端是服务宿主（SYSTEM），账号上报必须使用它的身份，
             // 否则账号设备码与局域网发现里广播的设备码不一致，对方按设备码连接会找不到设备。
             if (!IsServiceModeActive)
@@ -2723,16 +2732,19 @@ public sealed class AppState : ObservableBase, IDisposable
                         SleepPreventer.SetEnabled(false);
                     }
                     IsServiceModeActive = true;
-                    if (enteredServiceMode && IsAccountLoggedIn)
-                        PushServicePatchIfActive(BuildAccountLinkPatch());
                     bool shouldSyncWan = initialSync || !_serviceInitialSyncDone || enteredServiceMode;
                     _serviceInitialSyncDone = true;
+                    // 先应用服务态身份（设备码/设备ID），再向服务推送账户链路，避免把用户态设备码推给服务宿主。
                     ApplyServiceStatus(st, syncWanFields: shouldSyncWan);
+                    if (enteredServiceMode && IsAccountLoggedIn)
+                        PushServicePatchIfActive(BuildAccountLinkPatch());
+                    _serviceProbeCompleted = true;
                 }
                 else
                 {
                     bool leftServiceMode = IsServiceModeActive;
                     IsServiceModeActive = false;
+                    _serviceProbeCompleted = true;
                     if (leftServiceMode)
                     {
                         IsHostRunning = false;
@@ -3012,6 +3024,7 @@ public sealed class AppState : ObservableBase, IDisposable
             _rawCoordStatus = "";
             CoordStatusText = L10n.T("host.coord_off");
             _serviceInitialSyncDone = false;
+            _serviceProbeCompleted = false;
             _userStartupChecked = false;
             LaunchAtStartup = await Task.Run(WindowsServiceManager.IsUserStartupEnabled).ConfigureAwait(true);
             _cachedUserStartupEnabled = LaunchAtStartup;
