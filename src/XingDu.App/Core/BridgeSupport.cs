@@ -214,6 +214,20 @@ internal sealed class BridgeIdentity
         }
     }
 
+    /// <summary>
+    /// 返回来宾（控制端）已在本机登记且允许入站的设备证书指纹；用于「已信任设备免密」校验。
+    /// 免密流程：首次 PIN 配对时登记控制端设备证书指纹，此后控制端用设备私钥对随机挑战签名，本机用已登记公钥验签，不经服务器。
+    /// </summary>
+    public string? GetTrustedInboundFingerprint(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return null;
+        lock (Sync)
+        {
+            string? fp = TrustedPeers.FirstOrDefault(p => p.DeviceId == deviceId && p.AllowInbound)?.CertFingerprint;
+            return string.IsNullOrWhiteSpace(fp) ? null : fp;
+        }
+    }
+
     public bool IsTrustedInbound(string deviceId)
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return false;

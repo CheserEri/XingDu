@@ -1516,12 +1516,30 @@ public sealed class AppState : ObservableBase, IDisposable
     public event Action<ManagedRemoteDevice, bool>? PasswordPromptRequested;
     public event Action<string, string?>? ReauthCodePromptRequested;
 
+    /// <summary>本机是否已与该设备配对（固定过对端设备证书）：可用于设备密钥免密连接尝试。</summary>
+    private bool IsDeviceKeyPaired(ManagedRemoteDevice device)
+    {
+        try
+        {
+            string digits = new string((device.DeviceCode ?? "").Where(char.IsDigit).ToArray());
+            if (digits.Length != 9)
+                digits = DeviceCodeFormatter.ExtractNineDigitCode(device.Target ?? "");
+            return HostBridge.HasPinnedHostCert(device.RemoteDeviceId, digits);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public RemotePeerSession? ConnectDevice(ManagedRemoteDevice device, bool autoOpenDesktop = false)
     {
         string savedPw = (device.SavedPassword ?? "").Trim();
         if (string.IsNullOrEmpty(savedPw))
         {
-            if (PasswordPromptRequested != null)
+            // 已配对设备（本机已固定其设备证书指纹）：先按设备密钥方式免密尝试；
+            // 被控端不接受（如开启了“每次连接都需要访问密码”或未信任本机）时会回认证失败并弹 PIN 输入
+            if (!IsDeviceKeyPaired(device) && PasswordPromptRequested != null)
             {
                 PasswordPromptRequested.Invoke(device, autoOpenDesktop);
                 return null;

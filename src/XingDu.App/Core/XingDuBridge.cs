@@ -279,6 +279,19 @@ public sealed class XingDuBridge : IDisposable
         EnsureHostRendezvous();
     }
 
+    /// <summary>本机是否已固定过该目标主机证书（即曾成功连接/配对过，可用于免密连接尝试）。</summary>
+    public bool HasPinnedHostCert(string? remoteDeviceId, string? deviceCode)
+    {
+        if (_disposed) return false;
+        lock (_identity.Sync)
+        {
+            return _identity.TrustedPeers.Any(p =>
+                !string.IsNullOrEmpty(p.CertFingerprint) &&
+                ((!string.IsNullOrEmpty(remoteDeviceId) && string.Equals(p.DeviceId, remoteDeviceId, StringComparison.Ordinal)) ||
+                 (!string.IsNullOrEmpty(deviceCode) && string.Equals(p.DeviceCode, deviceCode, StringComparison.Ordinal))));
+        }
+    }
+
     private void EnsureHostRendezvous()
     {
         if (_disposed) return;
@@ -464,7 +477,7 @@ public sealed class XingDuBridge : IDisposable
                     return;
                 }
 
-                var (type, id, name, code, ep, pin) = ParseAuthRequest(frame.AsSpan(1));
+                var (type, id, name, code, ep, pin, clientCertB64) = ParseAuthRequest(frame.AsSpan(1));
                 if (!string.Equals(type, "auth", StringComparison.OrdinalIgnoreCase))
                 {
                     return;
@@ -475,27 +488,107 @@ public sealed class XingDuBridge : IDisposable
                 endpointId = ep;
 
                 bool pinMatches = !string.IsNullOrEmpty(pin) && string.Equals(pin, _hostPin, StringComparison.Ordinal);
-                bool trusted = !_identity.RequirePinAlways && _identity.IsTrustedInbound(deviceId);
-                if (!pinMatches && !trusted)
+
+                // 控制端设备证书（公钥）：首次 PIN 配对时登记指纹；此后可走「已信任设备免密」——本机发随机挑战、
+                // 控制端用设备私钥签名、本机用已登记公钥验签。全程本地裁决，不依赖账号服务器。
+                X509Certificate2? clientCert = null;
+                string clientCertFp = "";
+                if (!string.IsNullOrWhiteSpace(clientCertB64))
+                {
+                    try
+                    {
+                        byte[] rawCert = Convert.FromBase64String(clientCertB64);
+                        if (rawCert.Length > 0 && rawCert.Length <= 8192)
+                        {
+                            clientCert = new X509Certificate2(rawCert);
+                            clientCertFp = Convert.ToHexString(SHA256.HashData(rawCert)).ToLowerInvariant();
+                        }
+                    }
+                    catch
+                    {
+                        clientCert = null;
+                        clientCertFp = "";
+                    }
+                }
+
+                async Task SendAuthErrAsync(string message)
                 {
                     var err = BridgeWire.ControlFrameJson(JsonSerializer.Serialize(new Dictionary<string, object?>
                     {
                         ["t"] = "auth_err",
-                        ["error"] = "设备代码不存在或访问密码错误"
+                        ["error"] = message
                     }, BridgeWire.JsonOpts));
-                    await BridgeWire.WriteFrameAsync(ssl, err, authCts.Token).ConfigureAwait(false);
-                    return;
+                    try { await BridgeWire.WriteFrameAsync(ssl, err, authCts.Token).ConfigureAwait(false); } catch { }
                 }
 
-                string certFp = "";
-                try
+                bool keyTrusted = false;
+                if (!pinMatches && !_identity.RequirePinAlways && clientCert != null && !string.IsNullOrEmpty(clientCertFp))
                 {
-                    if (ssl.RemoteCertificate != null)
-                        certFp = Convert.ToHexString(SHA256.HashData(ssl.RemoteCertificate.GetRawCertData())).ToLowerInvariant();
+                    string? pinnedInboundFp = _identity.GetTrustedInboundFingerprint(deviceId);
+                    if (!string.IsNullOrEmpty(pinnedInboundFp) &&
+                        string.Equals(pinnedInboundFp, clientCertFp, StringComparison.OrdinalIgnoreCase))
+                        keyTrusted = true;
                 }
-                catch
+                if (!pinMatches && !keyTrusted)
                 {
+                    await SendAuthErrAsync("设备代码不存在或访问密码错误").ConfigureAwait(false);
+                    return;
                 }
+                if (!pinMatches && keyTrusted)
+                {
+                    // 挑战-签名（本机本地验签）
+                    byte[] nonce = RandomNumberGenerator.GetBytes(32);
+                    var challenge = BridgeWire.ControlFrameJson(JsonSerializer.Serialize(new Dictionary<string, object?>
+                    {
+                        ["t"] = "auth_challenge",
+                        ["nonce"] = Convert.ToBase64String(nonce)
+                    }, BridgeWire.JsonOpts));
+                    await BridgeWire.WriteFrameAsync(ssl, challenge, authCts.Token).ConfigureAwait(false);
+                    var signFrame = await BridgeWire.ReadFrameAsync(ssl, 1 << 16, authCts.Token).ConfigureAwait(false);
+                    bool verified = false;
+                    if (signFrame != null && signFrame[0] == BridgeWire.KindControl)
+                    {
+                        try
+                        {
+                            using var sdoc = JsonDocument.Parse(signFrame.AsSpan(1).ToArray());
+                            var sroot = sdoc.RootElement;
+                            string stype = sroot.TryGetProperty("t", out var tv) && tv.ValueKind == JsonValueKind.String ? tv.GetString() ?? "" : "";
+                            string sigB64 = sroot.TryGetProperty("signature", out var sv) && sv.ValueKind == JsonValueKind.String ? sv.GetString() ?? "" : "";
+                            if (string.Equals(stype, "auth_sign", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(sigB64))
+                            {
+                                byte[] sig = Convert.FromBase64String(sigB64);
+                                using var rsaPub = clientCert!.GetRSAPublicKey();
+                                if (rsaPub != null)
+                                    verified = rsaPub.VerifyData(nonce, sig, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                            }
+                        }
+                        catch
+                        {
+                            verified = false;
+                        }
+                    }
+                    if (!verified)
+                    {
+                        XingDuLogger.Shared.Warn("SEC", $"key-auth failed device={deviceId}");
+                        await SendAuthErrAsync("设备密钥校验失败").ConfigureAwait(false);
+                        return;
+                    }
+                    XingDuLogger.Shared.Info("SEC", $"key-auth ok device={deviceId} fp={clientCertFp[..Math.Min(8, clientCertFp.Length)]}");
+                }
+
+                string certFp = clientCertFp;
+                if (string.IsNullOrEmpty(certFp))
+                {
+                    try
+                    {
+                        if (ssl.RemoteCertificate != null)
+                            certFp = Convert.ToHexString(SHA256.HashData(ssl.RemoteCertificate.GetRawCertData())).ToLowerInvariant();
+                    }
+                    catch
+                    {
+                    }
+                }
+                clientCert?.Dispose();
                 _identity.RecordTrusted(deviceId, deviceName, certFp, deviceCode, endpointId, allowInbound: true);
 
                 channel = new PeerChannel(tcp, ssl)
@@ -574,7 +667,7 @@ public sealed class XingDuBridge : IDisposable
         }
     }
 
-    private static (string Type, string DeviceId, string DeviceName, string DeviceCode, string EndpointId, string Pin) ParseAuthRequest(ReadOnlySpan<byte> utf8Json)
+    private static (string Type, string DeviceId, string DeviceName, string DeviceCode, string EndpointId, string Pin, string ClientCertB64) ParseAuthRequest(ReadOnlySpan<byte> utf8Json)
     {
         try
         {
@@ -582,11 +675,11 @@ public sealed class XingDuBridge : IDisposable
             var root = doc.RootElement;
             string Get(string key)
                 => root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-            return (Get("t"), Get("device_id"), Get("device_name"), Get("device_code"), Get("endpoint_id"), Get("pin"));
+            return (Get("t"), Get("device_id"), Get("device_name"), Get("device_code"), Get("endpoint_id"), Get("pin"), Get("cert"));
         }
         catch
         {
-            return ("", "", "", "", "", "");
+            return ("", "", "", "", "", "", "");
         }
     }
 
@@ -659,6 +752,15 @@ public sealed class XingDuBridge : IDisposable
                     CertificateRevocationCheckMode = X509RevocationMode.NoCheck
                 }, connectCts.Token).ConfigureAwait(false);
 
+                string clientCertB64 = "";
+                try
+                {
+                    // 本机设备证书（公钥部分）：被控端首次 PIN 配对时登记指纹，之后可挑战-签名免密
+                    clientCertB64 = Convert.ToBase64String(_identity.GetCertificate().Export(X509ContentType.Cert));
+                }
+                catch
+                {
+                }
                 var authJson = JsonSerializer.Serialize(new Dictionary<string, object?>
                 {
                     ["t"] = "auth",
@@ -668,33 +770,60 @@ public sealed class XingDuBridge : IDisposable
                     ["endpoint_id"] = _identity.EndpointId,
                     ["os"] = "windows",
                     ["app"] = "xingdu",
-                    ["pin"] = pin
+                    ["pin"] = pin,
+                    ["cert"] = clientCertB64
                 }, BridgeWire.JsonOpts);
                 await BridgeWire.WriteFrameAsync(ssl, BridgeWire.ControlFrameJson(authJson), connectCts.Token).ConfigureAwait(false);
 
-                var resp = await BridgeWire.ReadFrameAsync(ssl, 1 << 20, connectCts.Token).ConfigureAwait(false);
-                if (resp == null || resp[0] != BridgeWire.KindControl)
-                {
-                    OnStatus?.Invoke("connect failed: 握手失败");
-                    return;
-                }
-
                 string rType = "", rError = "", hostName = "", hostDeviceId = "", hostCode = "", hostEndpoint = "";
-                try
+                for (int round = 0; round < 4; round++)
                 {
-                    using var doc = JsonDocument.Parse(resp.AsSpan(1).ToArray());
-                    var root = doc.RootElement;
-                    string Get(string key)
-                        => root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-                    rType = Get("t");
-                    rError = Get("error");
-                    hostName = Get("device_name");
-                    hostDeviceId = Get("device_id");
-                    hostCode = Get("device_code");
-                    hostEndpoint = Get("endpoint_id");
-                }
-                catch
-                {
+                    var resp = await BridgeWire.ReadFrameAsync(ssl, 1 << 20, connectCts.Token).ConfigureAwait(false);
+                    if (resp == null || resp[0] != BridgeWire.KindControl)
+                    {
+                        OnStatus?.Invoke("connect failed: 握手失败");
+                        return;
+                    }
+                    rType = "";
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(resp.AsSpan(1).ToArray());
+                        var root = doc.RootElement;
+                        string Get(string key)
+                            => root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                        rType = Get("t");
+                        rError = Get("error");
+                        hostName = Get("device_name");
+                        hostDeviceId = Get("device_id");
+                        hostCode = Get("device_code");
+                        hostEndpoint = Get("endpoint_id");
+                        if (string.Equals(rType, "auth_challenge", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // 设备密钥免密：对挑战 nonce 用本机设备私钥签名
+                            byte[] nonce = Convert.FromBase64String(Get("nonce"));
+                            byte[] sig;
+                            using (var rsaPriv = _identity.GetCertificate().GetRSAPrivateKey())
+                            {
+                                if (rsaPriv == null)
+                                {
+                                    OnStatus?.Invoke("connect failed: 设备密钥不可用");
+                                    return;
+                                }
+                                sig = rsaPriv.SignData(nonce, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                            }
+                            var signJson = JsonSerializer.Serialize(new Dictionary<string, object?>
+                            {
+                                ["t"] = "auth_sign",
+                                ["signature"] = Convert.ToBase64String(sig)
+                            }, BridgeWire.JsonOpts);
+                            await BridgeWire.WriteFrameAsync(ssl, BridgeWire.ControlFrameJson(signJson), connectCts.Token).ConfigureAwait(false);
+                            continue;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                    break;
                 }
 
                 if (!string.Equals(rType, "auth_ok", StringComparison.OrdinalIgnoreCase))
