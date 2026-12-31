@@ -622,7 +622,7 @@ static int EncodeAsyncFrame(Encoder* e, const uint8_t* bgra, int stride, uint64_
     while (!gotOutput && GetTickCount64() - startTick < 500) {
         IMFMediaEvent* ev = nullptr;
         HRESULT hr = e->gen->GetEvent(MF_EVENT_FLAG_NO_WAIT, &ev);
-        if (FAILED(hr) || !ev) { Sleep(0); continue; }
+        if (FAILED(hr) || !ev) { Sleep(1); continue; }
         MediaEventType et = MEUnknown;
         ev->GetType(&et);
         if (et == METransformNeedInput) {

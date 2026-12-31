@@ -518,6 +518,18 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
         return Math.Max(tier == StreamNetworkTier.WanRelay ? 280_000 : 350_000, bps);
     }
 
+    /// <summary>稀疏采样判断 BGRA 帧是否全黑（锁屏/显示器休眠时 DXGI 仍可能返回全黑桌面）。</summary>
+    private static bool IsFrameAllBlack(byte[] bgra, int length)
+    {
+        int n = Math.Min(length, bgra.Length);
+        for (int i = 0; i + 2 < n; i += 512)
+        {
+            if (bgra[i] != 0 || bgra[i + 1] != 0 || bgra[i + 2] != 0)
+                return false;
+        }
+        return true;
+    }
+
     private void CaptureLoop(CancellationToken ct)
     {
         XingDuNativeMethods.XingDu_media_startup();
@@ -525,6 +537,7 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
         IntPtr encoder = IntPtr.Zero;
         IntPtr dxgiCap = IntPtr.Zero;
         byte actualCodec = 1;
+        bool encoderHw = false;
         int activeEncW = 0;
         int activeEncH = 0;
         int activeFps = 30;
@@ -556,6 +569,14 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
         int pendingSmallResizeW = 0;
         int pendingSmallResizeH = 0;
         int pendingSmallResizeHits = 0;
+        // 统计窗口（每 2 秒输出一次 [CAPTURE] stats，用于定位跨网低帧率瓶颈：捕获/编码/发送）
+        int statEncoded = 0;
+        int statEncodeFail = 0;
+        int statNoPixels = 0;
+        int statBlank = 0;
+        double statEncMsSum = 0;
+        double statEncMsMax = 0;
+        long statLastLogMs = 0;
 
         try
         {
@@ -775,7 +796,7 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                         bitrate,
                         preferredCodec,
                         out actualCodec,
-                        out _
+                        out byte isHw
                     );
                     if (encoder == IntPtr.Zero)
                     {
@@ -783,6 +804,8 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                         Thread.Sleep(100);
                         continue;
                     }
+                    encoderHw = isHw != 0;
+                    XingDuLogger.Shared.Info("CAPTURE", $"encoder created win={_targetWindowId} {activeEncW}x{activeEncH}@{activeFps} codec={actualCodec} hw={(encoderHw ? 1 : 0)} bitrate={bitrate / 1000}kbps tier={tier}");
 
                     int neededBgra = activeEncW * activeEncH * 4;
                     if (bgraBuf.Length < neededBgra)
@@ -880,6 +903,10 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                 // Note: If DXGI AcquireNextFrame returned 0 (desktop unchanged) during initial warmup, keyframe request,
                 // or residual refinement, bgraBuf already holds the latest valid desktop frame at activeEncW x activeEncH.
                 bool hasValidPixels = capRc == 1 || (capRc == 0 && hasValidBgraForActiveSize);
+                if (!hasValidPixels)
+                    statNoPixels++;
+                if (hasValidPixels && capRc == 1 && shouldEncode && IsFrameAllBlack(bgraBuf, frameBytes))
+                    statBlank++;
                 if (hasValidPixels && shouldEncode)
                 {
                     if (wantForceIdr)
@@ -893,6 +920,7 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                     ulong ptsUs = (ulong)(sw.Elapsed.TotalMicroseconds);
                     int encodedBytes;
                     byte isKey;
+                    double encodeStartMs = sw.Elapsed.TotalMilliseconds;
                     fixed (byte* pBgra = bgraBuf)
                     fixed (byte* pOut = annexBBuf)
                     {
@@ -905,6 +933,17 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                             annexBBuf.Length,
                             out isKey
                         );
+                    }
+                    double encMs = sw.Elapsed.TotalMilliseconds - encodeStartMs;
+                    if (encodedBytes > 0)
+                    {
+                        statEncoded++;
+                        statEncMsSum += encMs;
+                        if (encMs > statEncMsMax) statEncMsMax = encMs;
+                    }
+                    else
+                    {
+                        statEncodeFail++;
                     }
 
                     if (encodedBytes > 0)
@@ -951,6 +990,37 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                 if (sleepMs > 1)
                 {
                     WaitHandle.WaitAny(waitHandles, sleepMs);
+                }
+
+                // 每 2 秒输出一次捕获/编码统计：实际编码 fps、单帧编码耗时、无像素/编码失败/全黑计数
+                if (frameStartMs - statLastLogMs >= 2000)
+                {
+                    double secs = Math.Max(0.5, (frameStartMs - statLastLogMs) / 1000.0);
+                    double encFps = statEncoded / secs;
+                    if (statEncoded > 0 || statEncodeFail > 0 || statNoPixels > 4 || statBlank > 0)
+                    {
+                        double avgEnc = statEncoded > 0 ? statEncMsSum / statEncoded : 0;
+                        string stats =
+                            "stats win=" + _targetWindowId +
+                            " enc=" + activeEncW + "x" + activeEncH +
+                            " codec=" + actualCodec + " hw=" + (encoderHw ? 1 : 0) +
+                            " fps_cfg=" + effFps +
+                            " fps_enc=" + encFps.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) +
+                            " enc_ms_avg=" + avgEnc.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) +
+                            " enc_ms_max=" + statEncMsMax.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) +
+                            " ok=" + statEncoded + " fail=" + statEncodeFail +
+                            " no_pixels=" + statNoPixels + " blank=" + statBlank +
+                            " tier=" + tier + " rtt=" + _linkRttMs + " cong=" + cong +
+                            " total=" + sentFramesAfterStart;
+                        XingDuLogger.Shared.Info("CAPTURE", stats);
+                    }
+                    statEncoded = 0;
+                    statEncodeFail = 0;
+                    statNoPixels = 0;
+                    statBlank = 0;
+                    statEncMsSum = 0;
+                    statEncMsMax = 0;
+                    statLastLogMs = frameStartMs;
                 }
             }
         }
