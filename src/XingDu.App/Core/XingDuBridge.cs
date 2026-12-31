@@ -699,6 +699,15 @@ public sealed class XingDuBridge : IDisposable
                 {
                 }
 
+                // 证书指纹钉扎（TOFU）：首次记录，之后必须一致，否则视为中间人并拒绝连接
+                string? pinnedFp = _identity.GetTrustedFingerprint(hostDeviceId);
+                if (!string.IsNullOrEmpty(pinnedFp) && !string.Equals(pinnedFp, certFp, StringComparison.OrdinalIgnoreCase))
+                {
+                    XingDuLogger.Shared.Warn("SEC", $"cert fingerprint mismatch device={hostDeviceId} pinned={pinnedFp[..Math.Min(8, pinnedFp.Length)]} got={certFp[..Math.Min(8, certFp.Length)]}");
+                    OnStatus?.Invoke("connect failed: 对端证书指纹不匹配（可能存在中间人攻击）");
+                    return;
+                }
+
                 channel = new PeerChannel(tcp, ssl)
                 {
                     Name = hostName,
@@ -861,9 +870,9 @@ public sealed class XingDuBridge : IDisposable
         string? brokerHost = RendezvousPunch.ResolveBrokerHost(serverUrl);
         if (!string.IsNullOrEmpty(brokerHost))
         {
-            var punched = await Task.Run(
-                () => RendezvousPunch.ClientPunch(brokerHost, RendezvousPunch.DefaultPort, token, digits, ct,
-                    msg => XingDuLogger.Shared.Info("RV", msg)), ct)
+            var punched = await RendezvousPunch.ClientPunchAsync(
+                    brokerHost, RendezvousPunch.DefaultPort, token, digits, ct,
+                    msg => XingDuLogger.Shared.Info("RV", msg))
                 .ConfigureAwait(false);
             if (punched != null)
             {

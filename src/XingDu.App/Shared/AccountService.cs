@@ -127,7 +127,6 @@ public sealed class AccountApiClient
         string deviceId,
         string deviceName,
         string deviceCode,
-        string pin,
         bool hostRunning,
         string wallpaperHash = "",
         string? wallpaperJpegBase64 = null,
@@ -141,7 +140,6 @@ public sealed class AccountApiClient
                 ["device_id"] = deviceId,
                 ["device_name"] = deviceName,
                 ["device_code"] = deviceCode,
-                ["pin"] = pin,
                 ["host_running"] = hostRunning,
                 ["platform"] = "windows"
             };

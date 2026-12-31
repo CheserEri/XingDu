@@ -2275,7 +2275,6 @@ public sealed class AppState : ObservableBase, IDisposable
                 _myDeviceId,
                 deviceName,
                 MyRawDeviceCode,
-                HostPin.Trim(),
                 IsHostRunning,
                 localWallpaperHash,
                 wallpaperBase64,

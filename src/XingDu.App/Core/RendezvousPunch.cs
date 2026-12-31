@@ -1,13 +1,17 @@
+using System.IO;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace XingDu.Shared;
 
 /// <summary>
-/// 跨网握手（T-06）：通过账号服务上的 TCP 信令端口（默认 39490）交换两端的 NAT 映射端点，
+/// 跨网握手（T-06）：通过账号服务上的 TLS 信令端口（默认 39490）交换两端的 NAT 映射端点，
 /// 随后两端从同一本地端口同时外拨完成直连（TCP 同时打开 / 打洞）。
-/// 信令只交换地址，远控媒体与控制流量始终直连，不经过服务器中转。
+/// 信令只交换地址（TLS 保护，令牌不明文出网），远控媒体与控制流量始终直连，不经过服务器中转。
 /// </summary>
 internal static class RendezvousPunch
 {
@@ -98,14 +102,51 @@ internal static class RendezvousPunch
         }
     }
 
-    internal static bool SendLine(Socket socket, string line)
+    /// <summary>
+    /// 建立到信令服务器的 TLS 连接（证书按系统根校验，主机名 = 账号服务域名；令牌不再明文出网）。
+    /// 返回 (原始 Socket, SslStream, 本次使用的本地端口)。
+    /// </summary>
+    internal static async Task<(Socket Sock, SslStream Ssl, int LocalPort)?> ConnectBrokerAsync(
+        string brokerHost, int brokerPort, CancellationToken ct,
+        int portMin = HostPortMin, int portMax = HostPortMax, Action<string>? log = null)
+    {
+        var brokerIp = ResolveBrokerAddress(brokerHost);
+        if (brokerIp == null) return null;
+        var sock = CreateBoundSocket(out int localPort, portMin, portMax);
+        try
+        {
+            if (!ConnectWithTimeout(sock, brokerIp, brokerPort, 5000, ct))
+            {
+                log?.Invoke($"broker tcp connect failed {brokerIp}:{brokerPort}");
+                try { sock.Close(); } catch { }
+                return null;
+            }
+            var ssl = new SslStream(new NetworkStream(sock, ownsSocket: false), false);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(7000);
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = brokerHost,
+                EnabledSslProtocols = SslProtocols.None,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+            }, cts.Token).ConfigureAwait(false);
+            return (sock, ssl, localPort);
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"broker tls handshake failed {brokerHost}:{brokerPort}: {ex.GetType().Name} {ex.Message}");
+            try { sock.Close(); } catch { }
+            return null;
+        }
+    }
+
+    internal static async Task<bool> WriteLineAsync(Stream stream, string line, CancellationToken ct)
     {
         try
         {
             byte[] bytes = Encoding.UTF8.GetBytes(line + "\n");
-            int sent = 0;
-            while (sent < bytes.Length)
-                sent += socket.Send(bytes, sent, bytes.Length - sent, SocketFlags.None);
+            await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
+            await stream.FlushAsync(ct).ConfigureAwait(false);
             return true;
         }
         catch
@@ -114,68 +155,37 @@ internal static class RendezvousPunch
         }
     }
 
-    internal sealed class LineReader
+    /// <summary>阻塞读取一行（\n 结尾）；对端关闭/出错返回 null。</summary>
+    internal static async Task<string?> ReadLineAsync(Stream stream, CancellationToken ct)
     {
-        private readonly Socket _socket;
-        private readonly byte[] _buffer = new byte[512];
-        private int _pos;
-        private int _len;
-
-        public LineReader(Socket socket)
+        var sb = new StringBuilder();
+        var one = new byte[1];
+        try
         {
-            _socket = socket;
-        }
-
-        /// <summary>读取一行（以 LF 结尾）。超时返回 null 且 closed=false；对端关闭/出错返回 null 且 closed=true。</summary>
-        public string? ReadLine(int timeoutMs, out bool closed)
-        {
-            closed = false;
-            var sb = new StringBuilder();
-            long deadline = Environment.TickCount64 + timeoutMs;
             while (true)
             {
-                if (_pos < _len)
-                {
-                    byte b = _buffer[_pos++];
-                    if (b == (byte)'\n') return sb.ToString().TrimEnd('\r');
-                    if (b != 0) sb.Append((char)b);
-                    if (sb.Length > 400)
-                    {
-                        closed = true;
-                        return null;
-                    }
-                    continue;
-                }
-                int remaining = (int)(deadline - Environment.TickCount64);
-                if (remaining <= 0) return null;
-                try
-                {
-                    if (!_socket.Poll(Math.Min(remaining, 200) * 1000, SelectMode.SelectRead))
-                    {
-                        if (Environment.TickCount64 >= deadline) return null;
-                        continue;
-                    }
-                    int n = _socket.Receive(_buffer, 0, _buffer.Length, SocketFlags.None);
-                    if (n <= 0)
-                    {
-                        closed = true;
-                        return null;
-                    }
-                    _pos = 0;
-                    _len = n;
-                }
-                catch
-                {
-                    closed = true;
-                    return null;
-                }
+                int n = await stream.ReadAsync(one.AsMemory(0, 1), ct).ConfigureAwait(false);
+                if (n <= 0) return null;
+                byte b = one[0];
+                if (b == (byte)'\n') return sb.ToString().TrimEnd('\r');
+                if (b != 0) sb.Append((char)b);
+                if (sb.Length > 400) return null;
             }
+        }
+        catch
+        {
+            return null;
         }
     }
 
-    /// <summary>
-    /// 用指定本地端口向对端外拨（短超时重试）。成功返回已连接的 Socket；调用方负责关闭。
-    /// </summary>
+    internal static async Task<string?> ReadLineTimeoutAsync(Stream stream, int timeoutMs, CancellationToken ct)
+    {
+        var readTask = ReadLineAsync(stream, ct);
+        var done = await Task.WhenAny(readTask, Task.Delay(timeoutMs, ct)).ConfigureAwait(false);
+        if (done == readTask) return await readTask.ConfigureAwait(false);
+        return null;
+    }
+
     internal static Socket? OpenPunchedConnection(int localPort, IPAddress peerIp, int peerPort, CancellationToken ct)
     {
         for (int attempt = 0; attempt < 4 && !ct.IsCancellationRequested; attempt++)
@@ -207,23 +217,29 @@ internal static class RendezvousPunch
     /// 客户端侧打洞：向信令服务器请求目标设备端点 → 关闭信令连接 → 用同一本地端口外拨对端。
     /// 返回已直连的 TcpClient；失败返回 null。
     /// </summary>
-    public static TcpClient? ClientPunch(string? brokerHost, int brokerPort, string token, string deviceCode, CancellationToken ct, Action<string>? log = null)
+    public static async Task<TcpClient?> ClientPunchAsync(
+        string? brokerHost, int brokerPort, string token, string deviceCode,
+        CancellationToken ct, Action<string>? log = null)
     {
-        var brokerIp = ResolveBrokerAddress(brokerHost);
-        if (brokerIp == null) { log?.Invoke("punch: broker host not resolvable"); return null; }
-        var signal = CreateBoundSocket(out int localPort, ClientPortMin, ClientPortMax);
-        string? peerLine;
+        if (string.IsNullOrWhiteSpace(brokerHost)) { log?.Invoke("punch: broker host empty"); return null; }
+        var link = await ConnectBrokerAsync(brokerHost!, brokerPort, ct, ClientPortMin, ClientPortMax, log).ConfigureAwait(false);
+        if (link == null) { log?.Invoke($"punch: broker TLS connect failed {brokerHost}:{brokerPort}"); return null; }
+        var (sock, ssl, localPort) = link.Value;
+        string? peerLine = null;
         try
         {
-            if (!ConnectWithTimeout(signal, brokerIp, brokerPort, 5000, ct)) { log?.Invoke($"punch: broker connect failed {brokerHost}:{brokerPort}"); return null; }
-            if (!SendLine(signal, $"RV1 client {token} {deviceCode} 0")) { log?.Invoke("punch: broker send failed"); return null; }
-            var reader = new LineReader(signal);
-            peerLine = reader.ReadLine(6000, out _);
+            if (!await WriteLineAsync(ssl, $"RV1 client {token} {deviceCode} 0", ct).ConfigureAwait(false))
+            {
+                log?.Invoke("punch: broker send failed");
+                return null;
+            }
+            peerLine = await ReadLineTimeoutAsync(ssl, 6000, ct).ConfigureAwait(false);
         }
         finally
         {
-            try { signal.Shutdown(SocketShutdown.Both); } catch { }
-            try { signal.Close(); } catch { }
+            try { ssl.Dispose(); } catch { }
+            try { sock.Shutdown(SocketShutdown.Both); } catch { }
+            try { sock.Close(); } catch { }
         }
         if (string.IsNullOrEmpty(peerLine)) { log?.Invoke("punch: no reply from broker"); return null; }
         if (!peerLine.StartsWith("PEER ", StringComparison.Ordinal)) { log?.Invoke("punch: broker reply " + peerLine); return null; }
@@ -235,14 +251,14 @@ internal static class RendezvousPunch
             return null;
         }
         log?.Invoke($"punch: peer={peerIp}:{peerPort} localPort={localPort}");
-        var punched = OpenPunchedConnection(localPort, peerIp, peerPort, ct);
+        var punched = await Task.Run(() => OpenPunchedConnection(localPort, peerIp, peerPort, ct), ct).ConfigureAwait(false);
         if (punched == null) { log?.Invoke("punch: simultaneous open failed"); return null; }
         return WrapTcp(punched);
     }
 }
 
 /// <summary>
-/// 被控端跨网信令循环：保持到信令服务器的长连接并定期 PING；收到 PEER 指令时关闭信令连接，
+/// 被控端跨网信令循环：保持到信令服务器的 TLS 长连接并定期 PING；收到 PEER 指令时关闭信令连接，
 /// 从同一本地端口向控制端外拨完成打洞，把已连接 Socket 交给宿主会话处理。
 /// </summary>
 internal sealed class RendezvousHostLoop : IDisposable
@@ -293,7 +309,7 @@ internal sealed class RendezvousHostLoop : IDisposable
         {
             try
             {
-                RunSession(ct);
+                await RunSessionAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -305,37 +321,44 @@ internal sealed class RendezvousHostLoop : IDisposable
         }
     }
 
-    private void RunSession(CancellationToken ct)
+    private async Task RunSessionAsync(CancellationToken ct)
     {
         string? token = _tokenProvider();
         string? code = _codeProvider();
         if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(code)) { _log?.Invoke("skip: account link not ready"); return; }
         int listenPort = _listenPortProvider();
-        var brokerIp = RendezvousPunch.ResolveBrokerAddress(_brokerHost);
-        if (brokerIp == null) { _log?.Invoke("skip: broker host not resolvable"); return; }
-        Socket sock = RendezvousPunch.CreateBoundSocket(out int localPort);
+        var link = await RendezvousPunch.ConnectBrokerAsync(_brokerHost, _brokerPort, ct, log: _log).ConfigureAwait(false);
+        if (link == null) { _log?.Invoke($"broker TLS connect failed {_brokerHost}:{_brokerPort}"); return; }
+        var (sock, ssl, localPort) = link.Value;
         try
         {
-            if (!RendezvousPunch.ConnectWithTimeout(sock, brokerIp, _brokerPort, 5000, ct)) { _log?.Invoke($"broker connect failed {_brokerHost}:{_brokerPort}"); return; }
-            if (!RendezvousPunch.SendLine(sock, $"RV1 host {token} {code} {listenPort}")) { _log?.Invoke("broker send failed"); return; }
-            var reader = new RendezvousPunch.LineReader(sock);
-            string? hello = reader.ReadLine(6000, out _);
-            if (hello == null || !hello.StartsWith("OK", StringComparison.Ordinal)) { _log?.Invoke("broker rejected: " + (hello ?? "timeout")); return; }
+            if (!await RendezvousPunch.WriteLineAsync(ssl, $"RV1 host {token} {code} {listenPort}", ct).ConfigureAwait(false))
+            {
+                _log?.Invoke("broker send failed");
+                return;
+            }
+            var readTask = RendezvousPunch.ReadLineAsync(ssl, ct);
+            var first = await Task.WhenAny(readTask, Task.Delay(6000, ct)).ConfigureAwait(false);
+            if (first != readTask) { _log?.Invoke("broker hello timeout"); return; }
+            string? hello = await readTask.ConfigureAwait(false);
+            if (hello == null || !hello.StartsWith("OK", StringComparison.Ordinal))
+            {
+                _log?.Invoke("broker rejected: " + (hello ?? "closed"));
+                return;
+            }
             _log?.Invoke($"registered broker={_brokerHost}:{_brokerPort} localPort={localPort} listenPort={listenPort}");
-            long lastPing = Environment.TickCount64;
+            readTask = RendezvousPunch.ReadLineAsync(ssl, ct);
             while (!ct.IsCancellationRequested)
             {
-                string? line = reader.ReadLine(15000, out bool closed);
-                if (closed) return;
-                if (line == null)
+                var done = await Task.WhenAny(readTask, Task.Delay(12000, ct)).ConfigureAwait(false);
+                if (done != readTask)
                 {
-                    if (Environment.TickCount64 - lastPing >= 10000)
-                    {
-                        lastPing = Environment.TickCount64;
-                        if (!RendezvousPunch.SendLine(sock, "PING")) return;
-                    }
+                    if (!await RendezvousPunch.WriteLineAsync(ssl, "PING", ct).ConfigureAwait(false)) return;
                     continue;
                 }
+                string? line = await readTask.ConfigureAwait(false);
+                if (line == null) return;
+                readTask = RendezvousPunch.ReadLineAsync(ssl, ct);
                 if (line == "PONG") continue;
                 if (line.StartsWith("PEER ", StringComparison.Ordinal))
                 {
@@ -343,9 +366,10 @@ internal sealed class RendezvousHostLoop : IDisposable
                     if (seg.Length < 3 || !IPAddress.TryParse(seg[1], out var peerIp) ||
                         !int.TryParse(seg[2], out int peerPort))
                         return;
+                    try { ssl.Dispose(); } catch { }
                     try { sock.Shutdown(SocketShutdown.Both); } catch { }
                     try { sock.Close(); } catch { }
-                    var punched = RendezvousPunch.OpenPunchedConnection(localPort, peerIp, peerPort, ct);
+                    var punched = await Task.Run(() => RendezvousPunch.OpenPunchedConnection(localPort, peerIp, peerPort, ct), ct).ConfigureAwait(false);
                     if (punched != null)
                     {
                         _log?.Invoke($"punch connected peer={peerIp}:{peerPort}");
@@ -357,6 +381,7 @@ internal sealed class RendezvousHostLoop : IDisposable
         }
         finally
         {
+            try { ssl.Dispose(); } catch { }
             try { sock.Close(); } catch { }
         }
     }

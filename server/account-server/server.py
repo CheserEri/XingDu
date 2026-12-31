@@ -20,6 +20,7 @@ import signal
 import socket
 import socketserver
 import sqlite3
+import ssl
 import sys
 import threading
 import time
@@ -33,6 +34,8 @@ DB_PATH = os.environ.get("XINGDU_ACCOUNT_DB", "/var/lib/xingdu-account/accounts.
 # Media / control traffic never goes through this service.
 RV_HOST = os.environ.get("XINGDU_RV_HOST", "0.0.0.0")
 RV_PORT = int(os.environ.get("XINGDU_RV_PORT", "39490"))
+RV_TLS_CERT = os.environ.get("XINGDU_RV_TLS_CERT", "/etc/letsencrypt/live/sanzhisan.xyz/fullchain.pem")
+RV_TLS_KEY = os.environ.get("XINGDU_RV_TLS_KEY", "/etc/letsencrypt/live/sanzhisan.xyz/privkey.pem")
 RV_HOST_TTL_MS = 60 * 1000
 
 PBKDF2_ITERATIONS = 100000
@@ -137,6 +140,8 @@ def ensure_schema() -> None:
                 conn.execute(
                     "ALTER TABLE account_devices ADD COLUMN wan_ip TEXT NOT NULL DEFAULT ''"
                 )
+            # 安全：清空历史上保存过的设备 PIN（账号服务不再保存设备访问凭据）
+            conn.execute("UPDATE account_devices SET pin = '' WHERE pin <> ''")
             conn.commit()
         finally:
             conn.close()
@@ -195,7 +200,7 @@ def list_devices(conn: sqlite3.Connection, account_id: str, now: int):
                 "device_id": r["device_id"],
                 "device_name": r["device_name"],
                 "device_code": r["device_code"] or "",
-                "pin": r["pin"] or "",
+                "pin": "",
                 "host_running": host_running,
                 "platform": r["platform"] or "",
                 "machine_id": r["machine_id"] or "",
@@ -464,8 +469,8 @@ class Handler(BaseHTTPRequestHandler):
         device_name = raw_name.strip()[:64] if isinstance(raw_name, str) and raw_name.strip() else "Windows 电脑"
         raw_code = body.get("device_code")
         device_code = re.sub(r"[^0-9]", "", raw_code or "")[:16] if isinstance(raw_code, str) else ""
-        raw_pin = body.get("pin")
-        pin = raw_pin.strip()[:64] if isinstance(raw_pin, str) else ""
+        # 安全：账号服务不保存也不回传设备访问 PIN（旧客户端仍可上报，但被忽略）
+        pin = ""
         raw_platform = body.get("platform")
         platform = raw_platform.strip()[:32] if isinstance(raw_platform, str) else "windows"
         host_running = 1 if body.get("host_running") in (True, 1) else 0
@@ -587,16 +592,16 @@ class Handler(BaseHTTPRequestHandler):
 # ---------- rendezvous broker (TCP signaling for cross-network hole punching) ----------
 
 class _RvHostEntry:
-    __slots__ = ("sock", "addr", "account_id", "device_id", "device_code", "ts", "listen_port")
+    __slots__ = ("addr", "account_id", "device_id", "device_code", "ts", "listen_port", "outbox")
 
-    def __init__(self, sock, addr, account_id, device_id, device_code, listen_port):
-        self.sock = sock
+    def __init__(self, addr, account_id, device_id, device_code, listen_port):
         self.addr = addr
         self.account_id = account_id
         self.device_id = device_id
         self.device_code = device_code
         self.ts = now_ms()
         self.listen_port = listen_port
+        self.outbox = []
 
 
 _rv_lock = threading.Lock()
@@ -648,17 +653,62 @@ def _rv_update_endpoint(account_id: str, device_id: str, wan_ip: str, lan_port: 
         pass
 
 
-class _RvHandler(socketserver.StreamRequestHandler):
+class _RvLineReader:
+    """在（TLS）socket 上按行读取：超时返回 None，连接关闭/出错返回空字符串。"""
+
+    def __init__(self, sock):
+        self.sock = sock
+        self.buf = b""
+
+    def readline(self, timeout):
+        deadline = time.time() + timeout
+        while True:
+            idx = self.buf.find(b"\n")
+            if idx >= 0:
+                line = self.buf[:idx]
+                self.buf = self.buf[idx + 1:]
+                return line.decode("utf-8", "replace").strip()
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return None
+            self.sock.settimeout(remaining)
+            try:
+                chunk = self.sock.recv(512)
+            except socket.timeout:
+                return None
+            except ssl.SSLWantReadError:
+                continue
+            except Exception:
+                return ""
+            if not chunk:
+                return ""
+            self.buf += chunk
+            if len(self.buf) > 2048:
+                return ""
+
+
+class _RvHandler(socketserver.BaseRequestHandler):
+    def setup(self):
+        ctx = _rv_ssl_context()
+        if ctx is None:
+            raise OSError("rendezvous TLS certificate unavailable")
+        self.request.settimeout(12)
+        self.request = ctx.wrap_socket(self.request, server_side=True)
+        self.request.settimeout(None)
+
+    def _say(self, text):
+        try:
+            self.request.sendall((text + "\n").encode("utf-8"))
+        except Exception:
+            pass
+
     def handle(self):
         peer_ip, peer_port = self.client_address[0], self.client_address[1]
-        try:
-            self.request.settimeout(10)
-            line = self.rfile.readline(512)
-        except Exception:
-            return
+        reader = _RvLineReader(self.request)
+        line = reader.readline(10.0)
         if not line:
             return
-        parts = line.decode("utf-8", "replace").strip().split()
+        parts = line.split()
         if len(parts) < 4 or parts[0] != "RV1":
             self._say("ERR protocol")
             return
@@ -675,44 +725,44 @@ class _RvHandler(socketserver.StreamRequestHandler):
             self._say("ERR auth")
             return
         if role == "host":
-            self._serve_host(account_id, code, listen_port, peer_ip, peer_port)
+            self._serve_host(reader, account_id, code, listen_port, peer_ip, peer_port)
         elif role == "client":
             self._serve_client(account_id, code, peer_ip, peer_port)
         else:
             self._say("ERR role")
 
-    def _say(self, text):
-        try:
-            self.wfile.write((text + "\n").encode("utf-8"))
-            self.wfile.flush()
-        except Exception:
-            pass
-
-    def _serve_host(self, account_id, code, listen_port, peer_ip, peer_port):
+    def _serve_host(self, reader, account_id, code, listen_port, peer_ip, peer_port):
         device_id = _rv_device_by_code(account_id, code)
         if not device_id:
             self._say("ERR nodevice")
             return
-        entry = _RvHostEntry(self.request, (peer_ip, peer_port), account_id, device_id, code, listen_port)
+        entry = _RvHostEntry((peer_ip, peer_port), account_id, device_id, code, listen_port)
         key = (account_id, code)
         with _rv_lock:
             _rv_hosts.setdefault(key, []).append(entry)
         _rv_update_endpoint(account_id, device_id, peer_ip, listen_port)
         self._say("OK")
         try:
-            self.request.settimeout(90)
             while True:
-                raw = self.rfile.readline(512)
-                if not raw:
-                    break
-                text = raw.decode("utf-8", "replace").strip()
-                if text == "PING":
+                # 先发送其他处理线程排入的 PEER 指令（单线程读写，避免并发操作同一个 SSL 对象）
+                with _rv_lock:
+                    pending = entry.outbox
+                    entry.outbox = []
+                for msg in pending:
+                    try:
+                        self.request.sendall(msg.encode("utf-8"))
+                    except Exception:
+                        return
+                line = reader.readline(1.0)
+                if line is None:
+                    continue
+                if line == "":
+                    return
+                if line == "PING":
                     entry.ts = now_ms()
                     self._say("PONG")
-                elif text == "BYE":
-                    break
-        except Exception:
-            pass
+                elif line == "BYE":
+                    return
         finally:
             with _rv_lock:
                 lst = _rv_hosts.get(key)
@@ -736,13 +786,30 @@ class _RvHandler(socketserver.StreamRequestHandler):
         if host is None:
             self._say("NOHOST")
             return
-        # Tell the host to dial the client's NAT-mapped endpoint while the client dials the host.
-        try:
-            host.sock.sendall(("PEER %s %d\n" % (peer_ip, peer_port)).encode("utf-8"))
-        except Exception:
-            self._say("NOHOST")
-            return
+        # 把控制端的 NAT 映射端点排入被控端发件箱（由被控端处理线程单线程发送）
+        with _rv_lock:
+            host.outbox.append("PEER %s %d\n" % (peer_ip, peer_port))
         self._say("PEER %s %d" % (host.addr[0], host.addr[1]))
+
+
+_rv_ssl_ctx = None
+_rv_ssl_stamp = None
+
+
+def _rv_ssl_context():
+    """加载并缓存信令用 TLS 证书（Let's Encrypt，与 https 站点同证书；文件变更自动重载）。"""
+    global _rv_ssl_ctx, _rv_ssl_stamp
+    try:
+        stamp = (os.path.getmtime(RV_TLS_CERT), os.path.getmtime(RV_TLS_KEY))
+    except OSError:
+        return None
+    if _rv_ssl_ctx is None or stamp != _rv_ssl_stamp:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(RV_TLS_CERT, RV_TLS_KEY)
+        _rv_ssl_ctx = ctx
+        _rv_ssl_stamp = stamp
+    return _rv_ssl_ctx
 
 
 class _RvServer(socketserver.ThreadingTCPServer):
@@ -751,13 +818,16 @@ class _RvServer(socketserver.ThreadingTCPServer):
 
 
 def start_rendezvous_broker():
+    if _rv_ssl_context() is None:
+        sys.stderr.write("xingdu-rendezvous disabled: TLS certificate unavailable (%s)\n" % RV_TLS_CERT)
+        return
     try:
         srv = _RvServer((RV_HOST, RV_PORT), _RvHandler)
     except Exception as exc:  # noqa: BLE001
         sys.stderr.write("xingdu-rendezvous bind failed %s:%s: %s\n" % (RV_HOST, RV_PORT, exc))
         return
     threading.Thread(target=srv.serve_forever, name="xingdu-rendezvous", daemon=True).start()
-    sys.stderr.write("xingdu-rendezvous listening on %s:%s\n" % (RV_HOST, RV_PORT))
+    sys.stderr.write("xingdu-rendezvous (TLS) listening on %s:%s\n" % (RV_HOST, RV_PORT))
 
 
 def main():
