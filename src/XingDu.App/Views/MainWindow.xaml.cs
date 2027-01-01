@@ -2806,6 +2806,8 @@ public partial class MainWindow : Window
         var dlg = new DeviceEditorDialog(dev) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
+            string oldAlias = dev.Alias;
+            bool oldCustomized = dev.AliasCustomized;
             var saved = _state.DeviceBook.AddOrUpdateDevice(
                 id: dev.Id,
                 alias: dlg.ResultAlias,
@@ -2822,6 +2824,10 @@ public partial class MainWindow : Window
                 s.Target = saved.Target;
                 s.Port = saved.Port;
             }
+            // 账号设备改名/恢复默认：同步到云端账号服务（T-22），失败时保留本地别名并提示
+            if (saved.IsAccountDevice &&
+                (!string.Equals(saved.Alias, oldAlias, StringComparison.Ordinal) || saved.AliasCustomized != oldCustomized))
+                _ = _state.RenameAccountDeviceOnServerAsync(saved);
             _state.ProbeAllSavedDevicesNow();
         }
     }

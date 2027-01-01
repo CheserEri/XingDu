@@ -45,7 +45,9 @@ public partial class DeviceEditorDialog : Window
             _isAccountDevice = existing.IsAccountDevice;
             _existingTarget = existing.Target;
             _existingPort = existing.Port;
-            _existingServerName = (existing.ServerDeviceName ?? "").Trim();
+            _existingServerName = (existing.ReportedDeviceName ?? "").Trim();
+            if (_existingServerName.Length == 0)
+                _existingServerName = (existing.ServerDeviceName ?? "").Trim();
             if (_isAccountDevice)
             {
                 // 账号设备不展示设备码/地址：名称占位并锁定，保存时保留原目标与端口

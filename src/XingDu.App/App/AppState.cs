@@ -1795,6 +1795,58 @@ public sealed class AppState : ObservableBase, IDisposable
         }
     }
 
+    /// <summary>
+    /// 把账号设备的本地别名（自定义或恢复默认）同步到云端账号服务（custom_name），
+    /// 使同账号其它设备在下一轮同步后看到新名字。失败时保留本地别名并提示。
+    /// </summary>
+    public async Task RenameAccountDeviceOnServerAsync(ManagedRemoteDevice device)
+    {
+        if (device == null || !device.IsAccountDevice) return;
+        string accountDeviceId = device.AccountDeviceId;
+        if (string.IsNullOrWhiteSpace(accountDeviceId)) return;
+        if (!IsAccountLoggedIn)
+        {
+            StatusLog = "已保存本机名称（未登录账号，无法云端同步）";
+            StateMutated?.Invoke();
+            return;
+        }
+        // 自定义别名 → 上传新名；恢复默认（未自定义）→ 上传空名让服务器清除 custom_name
+        string uploadName = device.AliasCustomized ? (device.Alias ?? "").Trim() : "";
+        try
+        {
+            var res = await _accountApi.RenameDeviceAsync(_accountServerUrl, _accountToken, accountDeviceId, uploadName);
+            if (res.Unauthorized)
+            {
+                ClearAccountSessionState(res.Error);
+                return;
+            }
+            if (!res.Ok)
+            {
+                AccountErrorText = res.Error;
+                StatusLog = $"云端同步设备名称失败（仅本机生效）：{res.Error}";
+                StateMutated?.Invoke();
+                return;
+            }
+            AccountErrorText = "";
+            // 云端名字已是权威：清除本地自定义标记，由账号同步统一套用服务器返回的新名
+            device.AliasCustomized = false;
+            string selfMachineId = MachineIdentity.MachineId;
+            var visibleDevices = FilterRemovedAccountDevices(res.Devices);
+            DeviceBook.SyncAccountDevices(visibleDevices, _myDeviceId, selfMachineId);
+            StatusLog = uploadName.Length > 0
+                ? $"设备名称已同步到云端：{uploadName}"
+                : "设备名称已恢复默认并同步到云端";
+            StateMutated?.Invoke();
+            _ = SyncAccountDeviceCoversAsync(visibleDevices, selfMachineId);
+        }
+        catch (Exception ex)
+        {
+            XingDuLogger.Shared.Info("ACCOUNT", $"rename device failed: {ex.Message}");
+            StatusLog = $"云端同步设备名称失败（仅本机生效）：{ex.Message}";
+            StateMutated?.Invoke();
+        }
+    }
+
     private void ClearAccountSessionState(string error)
     {
         _accountToken = "";

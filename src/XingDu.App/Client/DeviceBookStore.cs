@@ -196,9 +196,13 @@ public sealed class ManagedRemoteDevice : ObservableBase
     [JsonPropertyName("aliasCustomized")]
     public bool AliasCustomized { get; set; }
 
-    /// <summary>账号服务器返回的原始设备名（用于恢复默认名称与判断别名是否被自定义）。</summary>
+    /// <summary>账号服务器返回的当前生效设备名（云端自定义别名优先，否则为被控端自报名）。</summary>
     [JsonPropertyName("serverDeviceName")]
     public string ServerDeviceName { get; set; } = "";
+
+    /// <summary>被控端自报的原始设备名；「恢复默认名称」回到该名称，并清除云端自定义别名。</summary>
+    [JsonPropertyName("reportedDeviceName")]
+    public string ReportedDeviceName { get; set; } = "";
 
     [JsonPropertyName("wallpaperHash")]
     public string WallpaperHash { get; set; } = "";
@@ -291,6 +295,8 @@ public sealed class DeviceBookStore : ObservableBase
                 {
                     if (d.IsAccountDevice && string.IsNullOrWhiteSpace(d.ServerDeviceName))
                         d.ServerDeviceName = d.Alias ?? "";
+                    if (d.IsAccountDevice && string.IsNullOrWhiteSpace(d.ReportedDeviceName))
+                        d.ReportedDeviceName = d.ServerDeviceName;
                 }
                 ReplaceSorted(list);
             }
@@ -420,6 +426,12 @@ public sealed class DeviceBookStore : ObservableBase
                 if (existing.AccountDeviceId != info.DeviceId) { existing.AccountDeviceId = info.DeviceId; changed = true; }
                 string serverName = (info.DeviceName ?? "").Trim();
                 if (existing.ServerDeviceName != serverName) { existing.ServerDeviceName = serverName; changed = true; }
+                string reportedName = (info.ReportedName ?? "").Trim();
+                if (reportedName.Length > 0 && existing.ReportedDeviceName != reportedName)
+                {
+                    existing.ReportedDeviceName = reportedName;
+                    changed = true;
+                }
                 if (existing.AliasCustomized)
                 {
                     // 保留用户自定义别名；仅当别名为空时回退到服务器名并清除自定义标记
@@ -481,6 +493,7 @@ public sealed class DeviceBookStore : ObservableBase
                     DeviceCode = code,
                     AccountDeviceId = info.DeviceId,
                     ServerDeviceName = createdServerName,
+                    ReportedDeviceName = (info.ReportedName ?? "").Trim(),
                     AliasCustomized = false,
                     WallpaperHash = info.WallpaperHash ?? ""
                 };
@@ -554,7 +567,8 @@ public sealed class DeviceBookStore : ObservableBase
                 device.Alias = trimmed;
             return;
         }
-        string serverName = (device.ServerDeviceName ?? "").Trim();
+        string serverName = (device.ReportedDeviceName ?? "").Trim();
+        if (serverName.Length == 0) serverName = (device.ServerDeviceName ?? "").Trim();
         string defaultName = serverName.Length > 0 ? serverName : L10n.T("account.device_default");
         if (trimmed.Length == 0 || string.Equals(trimmed, defaultName, StringComparison.Ordinal))
         {

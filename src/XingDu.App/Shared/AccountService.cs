@@ -10,6 +10,9 @@ public sealed class AccountDeviceInfo
 {
     [JsonPropertyName("device_id")] public string DeviceId { get; set; } = "";
     [JsonPropertyName("device_name")] public string DeviceName { get; set; } = "";
+    /// <summary>被控端自报的原始设备名（不含云端自定义别名 custom_name）。</summary>
+    [JsonPropertyName("reported_name")] public string ReportedName { get; set; } = "";
+    [JsonPropertyName("custom_name")] public string CustomName { get; set; } = "";
     [JsonPropertyName("device_code")] public string DeviceCode { get; set; } = "";
     [JsonPropertyName("pin")] public string Pin { get; set; } = "";
     [JsonPropertyName("host_running")] public bool HostRunning { get; set; }
@@ -251,6 +254,37 @@ public sealed class AccountApiClient
         {
             var payload = JsonSerializer.Serialize(new Dictionary<string, object?> { ["device_id"] = deviceId });
             using var req = new HttpRequestMessage(HttpMethod.Post, Endpoint(serverUrl, "device/delete"))
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var resp = await Http.SendAsync(req);
+            string text = await resp.Content.ReadAsStringAsync();
+            if (resp.IsSuccessStatusCode)
+            {
+                var data = JsonSerializer.Deserialize<AccountDeviceListResponse>(text, JsonOpts);
+                return new AccountDevicesResult(true, data?.Devices ?? new(), "");
+            }
+            return new AccountDevicesResult(false, new(), ParseError(text, (int)resp.StatusCode), resp.StatusCode == System.Net.HttpStatusCode.Unauthorized);
+        }
+        catch (Exception ex)
+        {
+            return new AccountDevicesResult(false, new(), NetworkError(ex));
+        }
+    }
+
+    /// <summary>设置/清除账号下某台设备的云端自定义别名（空字符串=恢复默认名）。</summary>
+    public async Task<AccountDevicesResult> RenameDeviceAsync(string serverUrl, string token, string deviceId, string name)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return new AccountDevicesResult(false, new(), "设备标识无效");
+        try
+        {
+            var payload = JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["device_id"] = deviceId,
+                ["name"] = (name ?? "").Trim()
+            });
+            using var req = new HttpRequestMessage(HttpMethod.Post, Endpoint(serverUrl, "device/rename"))
             {
                 Content = new StringContent(payload, Encoding.UTF8, "application/json")
             };

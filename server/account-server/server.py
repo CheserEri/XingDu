@@ -157,6 +157,11 @@ def ensure_schema() -> None:
                 conn.execute(
                     "ALTER TABLE account_devices ADD COLUMN wan_ip TEXT NOT NULL DEFAULT ''"
                 )
+            if "custom_name" not in columns:
+                # 云端自定义别名（任一登录设备可改名，优先于被控端自报 device_name）
+                conn.execute(
+                    "ALTER TABLE account_devices ADD COLUMN custom_name TEXT NOT NULL DEFAULT ''"
+                )
             # 安全：清空历史上保存过的设备 PIN（账号服务不再保存设备访问凭据）
             conn.execute("UPDATE account_devices SET pin = '' WHERE pin <> ''")
             conn.commit()
@@ -199,7 +204,7 @@ def create_session(conn: sqlite3.Connection, account_id: str, now: int):
 
 def list_devices(conn: sqlite3.Connection, account_id: str, now: int):
     rows = conn.execute(
-        """SELECT device_id, device_name, device_code, pin, host_running, platform, machine_id,
+        """SELECT device_id, device_name, custom_name, device_code, pin, host_running, platform, machine_id,
                   lan_port, wan_ip,
                   wallpaper_hash, wallpaper_updated_at_ms,
                   (wallpaper_data IS NOT NULL AND length(wallpaper_data) > 0) AS has_wallpaper,
@@ -212,10 +217,14 @@ def list_devices(conn: sqlite3.Connection, account_id: str, now: int):
         host_running = int(r["host_running"]) == 1
         updated = int(r["updated_at_ms"]) or 0
         has_wallpaper = bool(r["wallpaper_hash"]) and int(r["has_wallpaper"] or 0) == 1
+        custom_name = (r["custom_name"] or "").strip()
+        reported_name = r["device_name"]
         out.append(
             {
                 "device_id": r["device_id"],
-                "device_name": r["device_name"],
+                "device_name": custom_name if custom_name else reported_name,
+                "custom_name": custom_name,
+                "reported_name": reported_name,
                 "device_code": r["device_code"] or "",
                 "pin": "",
                 "host_running": host_running,
@@ -374,6 +383,8 @@ class Handler(BaseHTTPRequestHandler):
                         self.handle_report(conn, auth)
                     elif method == "POST" and action == "device/delete":
                         self.handle_device_delete(conn, auth)
+                    elif method == "POST" and action == "device/rename":
+                        self.handle_device_rename(conn, auth)
                     elif method == "POST" and action == "udp/ticket":
                         self.handle_udp_ticket(auth)
                     elif method == "GET" and action == "device/wallpaper":
@@ -653,6 +664,51 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(
             {
                 "ok": True,
+                "now_ms": now,
+                "username": auth["username"],
+                "devices": list_devices(conn, auth["account_id"], now),
+            }
+        )
+
+    def handle_device_rename(self, conn, auth):
+        """设置/清除账号下某台设备的云端自定义别名（空字符串=恢复默认名）。"""
+        body = self.read_json()
+        if not isinstance(body, dict):
+            self.send_error_json(400, "bad_request", "请求格式错误")
+            return
+        raw_device_id = body.get("device_id")
+        device_id = raw_device_id.strip()[:128] if isinstance(raw_device_id, str) else ""
+        if len(device_id) < 6:
+            self.send_error_json(400, "invalid_device", "设备标识无效")
+            return
+        raw_name = body.get("name", "")
+        if raw_name is None:
+            raw_name = ""
+        if not isinstance(raw_name, str):
+            self.send_error_json(400, "invalid_name", "名称格式错误")
+            return
+        name = raw_name.strip()
+        if len(name) > 40:
+            self.send_error_json(400, "invalid_name", "名称过长（最多 40 字）")
+            return
+        row = conn.execute(
+            "SELECT device_id FROM account_devices WHERE account_id = ? AND device_id = ?",
+            (auth["account_id"], device_id),
+        ).fetchone()
+        if not row:
+            self.send_error_json(404, "device_not_found", "设备不存在或不属于当前账号")
+            return
+        now = now_ms()
+        conn.execute(
+            "UPDATE account_devices SET custom_name = ? WHERE account_id = ? AND device_id = ?",
+            (name, auth["account_id"], device_id),
+        )
+        conn.commit()
+        self.send_json(
+            {
+                "ok": True,
+                "device_id": device_id,
+                "name": name,
                 "now_ms": now,
                 "username": auth["username"],
                 "devices": list_devices(conn, auth["account_id"], now),
