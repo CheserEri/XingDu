@@ -62,6 +62,16 @@ public sealed class UserPrefsModel
     public List<string> ControllerShortcuts { get; set; } = new();
 }
 
+public sealed class DeviceNameSaveOutcome
+{
+    public bool LocalOk { get; init; }
+    public string EffectiveName { get; init; } = "";
+    public bool WasBlank { get; init; }
+    public bool WasTruncated { get; init; }
+    public string LocalError { get; init; } = "";
+    public Task<bool>? CloudSyncTask { get; init; }
+}
+
 /// <summary>
 /// Central state orchestrator for the Windows XingDu application (1:1 counterpart to macOS <c>AppState</c>),
 /// coordinating Host mode, LAN mDNS discovery, WAN 5-layer Smart Connect, multi-host concurrent Client sessions,
@@ -729,15 +739,21 @@ public sealed class AppState : ObservableBase, IDisposable
         }
     }
 
-    public bool SetLocalDeviceName(string? name)
+    public bool SetLocalDeviceName(string? name) => SaveLocalDeviceName(name).LocalOk;
+
+    /// <summary>保存本机设备名称并返回详细结果（供设置页做可见反馈），同时异步同步到账号云端。</summary>
+    public DeviceNameSaveOutcome SaveLocalDeviceName(string? name)
     {
         string trimmed = (name ?? "").Trim();
-        if (trimmed.Length > 64) trimmed = trimmed[..64];
-        string effective = string.IsNullOrEmpty(trimmed) ? Environment.MachineName : trimmed;
-        _prefs.DeviceName = string.IsNullOrEmpty(trimmed) ? "" : trimmed;
+        bool wasBlank = trimmed.Length == 0;
+        bool wasTruncated = trimmed.Length > 64;
+        if (wasTruncated) trimmed = trimmed[..64];
+        string effective = wasBlank ? Environment.MachineName : trimmed;
+        _prefs.DeviceName = wasBlank ? "" : trimmed;
         SavePrefs();
 
         bool ok = ApplyLocalDeviceNameToBridges(effective);
+        string localError = ok ? "" : L10n.T("settings.device_name_save_failed_reason");
         _myDeviceName = effective;
         CaptureManager.HostDisplayName = effective;
         if (IsServiceModeActive)
@@ -748,8 +764,25 @@ public sealed class AppState : ObservableBase, IDisposable
         OnPropertyChanged(nameof(LocalDeviceName));
         StatusLog = L10n.F("state.device_name_saved", effective);
         StateMutated?.Invoke();
-        if (IsAccountLoggedIn) _ = AccountSyncNowAsync();
-        return ok;
+        Task<bool>? cloudTask = IsAccountLoggedIn ? SyncAccountAfterDeviceNameSaveAsync() : null;
+        return new DeviceNameSaveOutcome
+        {
+            LocalOk = ok,
+            EffectiveName = effective,
+            WasBlank = wasBlank,
+            WasTruncated = wasTruncated,
+            LocalError = localError,
+            CloudSyncTask = cloudTask
+        };
+    }
+
+    private async Task<bool> SyncAccountAfterDeviceNameSaveAsync()
+    {
+        // 等既有周期同步结束后再上报一次，确保云端收到的是刚保存的新名称。
+        for (int i = 0; i < 40 && _accountSyncInFlight; i++)
+            await Task.Delay(50);
+        if (_accountSyncInFlight) return false;
+        return await AccountSyncNowAsync();
     }
 
     private bool ApplyLocalDeviceNameToBridges(string effectiveName)
@@ -2465,9 +2498,9 @@ public sealed class AppState : ObservableBase, IDisposable
             await _accountApi.LogoutAsync(url, token);
     }
 
-    public async Task AccountSyncNowAsync()
+    public async Task<bool> AccountSyncNowAsync()
     {
-        if (!IsAccountLoggedIn || _accountSyncInFlight) return;
+        if (!IsAccountLoggedIn || _accountSyncInFlight) return false;
         _accountSyncInFlight = true;
         try
         {
@@ -2495,7 +2528,7 @@ public sealed class AppState : ObservableBase, IDisposable
             {
                 AccountErrorText = L10n.T("account.err_no_identity");
                 StateMutated?.Invoke();
-                return;
+                return false;
             }
             string deviceName = string.IsNullOrWhiteSpace(_myDeviceName) ? Environment.MachineName : _myDeviceName;
             WallpaperSnapshot? wallpaperSnap = null;
@@ -2529,14 +2562,14 @@ public sealed class AppState : ObservableBase, IDisposable
             if (res.Unauthorized)
             {
                 ClearAccountSessionState(res.Error);
-                return;
+                return false;
             }
             if (!res.Ok)
             {
                 AccountErrorText = res.Error;
                 AccountStatusText = L10n.T("account.sync_failed");
                 StateMutated?.Invoke();
-                return;
+                return false;
             }
             AccountErrorText = "";
             XingDuLogger.Shared.Info("ACCOUNT", $"sync ok self={_myDeviceId} devices={res.Devices.Count} hostRunning={IsHostRunning}");
@@ -2554,6 +2587,7 @@ public sealed class AppState : ObservableBase, IDisposable
             AccountStatusText = L10n.F("account.synced_peers", AccountPeerOnlineCount);
             StateMutated?.Invoke();
             _ = SyncAccountDeviceCoversAsync(visibleDevices, selfMachineId);
+            return true;
         }
         catch (Exception ex)
         {
@@ -2561,6 +2595,7 @@ public sealed class AppState : ObservableBase, IDisposable
             AccountErrorText = ex.Message;
             AccountStatusText = L10n.T("account.sync_failed");
             StateMutated?.Invoke();
+            return false;
         }
         finally
         {

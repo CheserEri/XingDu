@@ -1239,36 +1239,57 @@
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource L_settings_section_device}" Style="{StaticResource SettingsSectionCaptionStyle}" Margin="2,0,0,8" />
                                 <Border Style="{StaticResource CardBorderStyle}" Padding="20,4">
-                                    <Grid Margin="0,12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                            <TextBlock Text="&#xE7F4;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                    <StackPanel Margin="0,12">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
+                                                <TextBlock Text="&#xE7F4;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="0,0,16,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{DynamicResource L_sec_device_name}" Style="{StaticResource SettingsRowTextStyle}" />
+                                                <TextBlock Text="{DynamicResource L_sec_device_name_hint}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBox x:Name="DeviceNameBox"
+                                                         Width="200"
+                                                         Height="32"
+                                                         FontSize="12.5"
+                                                         Style="{StaticResource RoundedTextBoxStyle}"
+                                                         views:UiAssist.Placeholder="{DynamicResource L_sec_device_name_ph}"
+                                                         TextChanged="DeviceNameBox_TextChanged"
+                                                         KeyDown="DeviceNameBox_KeyDown" />
+                                                <Button x:Name="DeviceNameSaveBtn"
+                                                        Content="{DynamicResource L_sec_device_name_save}"
+                                                        Margin="8,0,0,0"
+                                                        Padding="14,5"
+                                                        FontSize="12"
+                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                        Click="DeviceNameSaveBtn_Click" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Border x:Name="DeviceNameFeedbackBar"
+                                                Visibility="Collapsed"
+                                                CornerRadius="8"
+                                                BorderThickness="1"
+                                                Padding="10,7"
+                                                Margin="0,10,0,0">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock x:Name="DeviceNameFeedbackIcon"
+                                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                           FontSize="13"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,7,0" />
+                                                <TextBlock x:Name="DeviceNameFeedbackText"
+                                                           FontSize="12"
+                                                           TextWrapping="Wrap"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
                                         </Border>
-                                        <StackPanel Grid.Column="1" Margin="0,0,16,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{DynamicResource L_sec_device_name}" Style="{StaticResource SettingsRowTextStyle}" />
-                                            <TextBlock Text="{DynamicResource L_sec_device_name_hint}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBox x:Name="DeviceNameBox"
-                                                     Width="200"
-                                                     Height="32"
-                                                     FontSize="12.5"
-                                                     Style="{StaticResource RoundedTextBoxStyle}"
-                                                     views:UiAssist.Placeholder="{DynamicResource L_sec_device_name_ph}"
-                                                     KeyDown="DeviceNameBox_KeyDown" />
-                                            <Button x:Name="DeviceNameSaveBtn"
-                                                    Content="{DynamicResource L_sec_device_name_save}"
-                                                    Margin="8,0,0,0"
-                                                    Padding="14,5"
-                                                    FontSize="12"
-                                                    Style="{StaticResource SecondaryButtonStyle}"
-                                                    Click="DeviceNameSaveBtn_Click" />
-                                        </StackPanel>
-                                    </Grid>
+                                    </StackPanel>
                                 </Border>
 
                                 <TextBlock Text="{DynamicResource L_settings_section_startup}" Style="{StaticResource SettingsSectionCaptionStyle}" Margin="2,0,0,8" />
