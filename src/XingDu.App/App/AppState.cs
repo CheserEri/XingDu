@@ -2038,7 +2038,9 @@ public sealed class AppState : ObservableBase, IDisposable
 
     public void ProbeAllSavedDevicesNow()
     {
-        var queries = DeviceBook.Devices.Select(d =>
+        // 账号设备不参与 LAN/直连探活：其在线状态由账号 sync 的 online/hostRunning 统一维护，
+        // 否则跨网或局域网探测无响应会把在线设备误置灰（保存/重命名后尤为明显）。
+        var queries = DeviceBook.Devices.Where(d => !d.IsAccountDevice).Select(d =>
         {
             var matchedTrusted = TrustedPeers.FirstOrDefault(tp =>
                 (!string.IsNullOrEmpty(d.RemoteDeviceId) && tp.DeviceId == d.RemoteDeviceId) ||

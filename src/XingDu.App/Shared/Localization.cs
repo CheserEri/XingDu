@@ -1381,6 +1381,7 @@ public static class L10n
         ["editor.subtitle"] = ("保存设备代码或连接串与密码后，支持随时一键免输并发操控", "儲存裝置代碼或連線串與密碼後，支援隨時一鍵免輸並發操控", "Save the code or link and password for instant 1-click concurrent control"),
         ["editor.alias_label"] = ("设备备注名称", "裝置備註名稱", "Device Alias"),
         ["editor.alias_ph"] = ("例如：家里主机 / 公司 Mac Studio / 工作室电脑", "例如：家裡主機 / 公司 Mac Studio / 工作室電腦", "e.g. Home PC / Office Mac Studio"),
+        ["editor.reset_server_name"] = ("恢复服务器名称", "恢復伺服器名稱", "Restore server name"),
         ["editor.target_label"] = ("设备代码 / XingDu://直连串 / IP或域名", "裝置代碼 / XingDu://直連線串 / IP或網域", "Device Code / XingDu:// Link / IP"),
         ["editor.target_ph"] = ("输入 9 位设备码或 IP", "輸入 9 位裝置碼或 IP", "9-digit code or IP"),
         ["editor.port_label"] = ("端口", "連接埠", "Port"),

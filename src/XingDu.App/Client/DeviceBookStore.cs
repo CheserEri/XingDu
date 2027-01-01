@@ -192,6 +192,14 @@ public sealed class ManagedRemoteDevice : ObservableBase
     [JsonPropertyName("accountDeviceId")]
     public string AccountDeviceId { get; set; } = "";
 
+    /// <summary>用户是否为本机设置了自定义别名；置位后账号同步不再用服务器设备名覆盖本地别名。</summary>
+    [JsonPropertyName("aliasCustomized")]
+    public bool AliasCustomized { get; set; }
+
+    /// <summary>账号服务器返回的原始设备名（用于恢复默认名称与判断别名是否被自定义）。</summary>
+    [JsonPropertyName("serverDeviceName")]
+    public string ServerDeviceName { get; set; } = "";
+
     [JsonPropertyName("wallpaperHash")]
     public string WallpaperHash { get; set; } = "";
 
@@ -278,6 +286,12 @@ public sealed class DeviceBookStore : ObservableBase
             var list = JsonSerializer.Deserialize<List<ManagedRemoteDevice>>(raw);
             if (list != null)
             {
+                // 旧版 device_book.json 无 serverDeviceName：账号设备当前别名即上次同步的服务器名，迁移为基准名。
+                foreach (var d in list)
+                {
+                    if (d.IsAccountDevice && string.IsNullOrWhiteSpace(d.ServerDeviceName))
+                        d.ServerDeviceName = d.Alias ?? "";
+                }
                 ReplaceSorted(list);
             }
         }
@@ -404,8 +418,23 @@ public sealed class DeviceBookStore : ObservableBase
             if (existing != null)
             {
                 if (existing.AccountDeviceId != info.DeviceId) { existing.AccountDeviceId = info.DeviceId; changed = true; }
-                string alias = string.IsNullOrWhiteSpace(info.DeviceName) ? existing.Alias : info.DeviceName.Trim();
-                if (existing.Alias != alias) { existing.Alias = alias; changed = true; }
+                string serverName = (info.DeviceName ?? "").Trim();
+                if (existing.ServerDeviceName != serverName) { existing.ServerDeviceName = serverName; changed = true; }
+                if (existing.AliasCustomized)
+                {
+                    // 保留用户自定义别名；仅当别名为空时回退到服务器名并清除自定义标记
+                    if (string.IsNullOrWhiteSpace(existing.Alias))
+                    {
+                        existing.Alias = serverName.Length > 0 ? serverName : L10n.T("account.device_default");
+                        existing.AliasCustomized = false;
+                        changed = true;
+                    }
+                }
+                else
+                {
+                    string alias = serverName.Length > 0 ? serverName : existing.Alias;
+                    if (existing.Alias != alias) { existing.Alias = alias; changed = true; }
+                }
                 if (existing.Target != code) { existing.Target = code; changed = true; }
                 if (existing.DeviceCode != code) { existing.DeviceCode = code; changed = true; }
                 if (existing.Port != 39481) { existing.Port = 39481; changed = true; }
@@ -438,10 +467,11 @@ public sealed class DeviceBookStore : ObservableBase
             }
             else
             {
+                string createdServerName = (info.DeviceName ?? "").Trim();
                 var created = new ManagedRemoteDevice
                 {
                     Id = $"account:{info.DeviceId}",
-                    Alias = string.IsNullOrWhiteSpace(info.DeviceName) ? L10n.T("account.device_default") : info.DeviceName.Trim(),
+                    Alias = createdServerName.Length > 0 ? createdServerName : L10n.T("account.device_default"),
                     Target = code,
                     Port = 39481,
                     SavedPassword = info.Pin ?? "",
@@ -450,6 +480,8 @@ public sealed class DeviceBookStore : ObservableBase
                     RemoteDeviceId = info.DeviceId,
                     DeviceCode = code,
                     AccountDeviceId = info.DeviceId,
+                    ServerDeviceName = createdServerName,
+                    AliasCustomized = false,
                     WallpaperHash = info.WallpaperHash ?? ""
                 };
                 if (!string.IsNullOrWhiteSpace(info.WallpaperHash))
@@ -509,6 +541,33 @@ public sealed class DeviceBookStore : ObservableBase
             Persist();
     }
 
+    /// <summary>
+    /// 应用编辑框输入的别名：非账号设备沿用原逻辑（空别名保留原名）；
+    /// 账号设备留空或填回服务器原名视为恢复默认，否则记录为本地自定义别名。
+    /// </summary>
+    private static void ApplyAliasInput(ManagedRemoteDevice device, string? alias)
+    {
+        string trimmed = (alias ?? "").Trim();
+        if (!device.IsAccountDevice)
+        {
+            if (trimmed.Length > 0)
+                device.Alias = trimmed;
+            return;
+        }
+        string serverName = (device.ServerDeviceName ?? "").Trim();
+        string defaultName = serverName.Length > 0 ? serverName : L10n.T("account.device_default");
+        if (trimmed.Length == 0 || string.Equals(trimmed, defaultName, StringComparison.Ordinal))
+        {
+            device.Alias = defaultName;
+            device.AliasCustomized = false;
+        }
+        else
+        {
+            device.Alias = trimmed;
+            device.AliasCustomized = true;
+        }
+    }
+
     public ManagedRemoteDevice AddOrUpdateDevice(
         string? id = null,
         string alias = "",
@@ -529,8 +588,7 @@ public sealed class DeviceBookStore : ObservableBase
             var byId = list.FirstOrDefault(d => d.Id == id);
             if (byId != null)
             {
-                if (!string.IsNullOrWhiteSpace(alias))
-                    byId.Alias = alias.Trim();
+                ApplyAliasInput(byId, alias);
                 byId.Target = cleanTarget;
                 byId.Port = port;
                 byId.SavedPassword = savedPassword;
@@ -551,8 +609,7 @@ public sealed class DeviceBookStore : ObservableBase
 
         if (byTarget != null)
         {
-            if (!string.IsNullOrWhiteSpace(alias))
-                byTarget.Alias = alias.Trim();
+            ApplyAliasInput(byTarget, alias);
             byTarget.Target = cleanTarget;
             byTarget.Port = port;
             if (!string.IsNullOrEmpty(savedPassword))
@@ -619,7 +676,8 @@ public sealed class DeviceBookStore : ObservableBase
                 match.DeviceCode = normCode;
             if (!string.IsNullOrEmpty(passwordUsed))
                 match.SavedPassword = passwordUsed;
-            if ((match.Alias == match.Target ||
+            if (!match.AliasCustomized &&
+                (match.Alias == match.Target ||
                  match.Alias.StartsWith("远程设备 (", StringComparison.Ordinal) ||
                  match.Alias.StartsWith("遠端裝置 (", StringComparison.Ordinal) ||
                  match.Alias.StartsWith("Remote Device (", StringComparison.Ordinal) ||
@@ -685,10 +743,15 @@ public sealed class DeviceBookStore : ObservableBase
 
     public void ApplyProbeResults(IReadOnlyList<DeviceProbeResultModel> results)
     {
+        bool anyApplied = false;
         foreach (var r in results)
         {
+            // 账号设备在线状态以账号 sync（online/hostRunning）为准，LAN/探测结果不得将其置灰
+            if (Devices.Any(d => d.Id == r.Id && d.IsAccountDevice)) continue;
             _presenceById[r.Id] = DeviceOnlineStateExtensions.Parse(r.Via, r.Online);
+            anyApplied = true;
         }
-        DevicesChanged?.Invoke();
+        if (anyApplied)
+            DevicesChanged?.Invoke();
     }
 }

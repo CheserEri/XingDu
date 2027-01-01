@@ -21,6 +21,7 @@ public partial class DeviceEditorDialog : Window
     private bool _isAccountDevice;
     private string _existingTarget = "";
     private ushort _existingPort = 39481;
+    private string _existingServerName = "";
 
     public DeviceEditorDialog(ManagedRemoteDevice? existing = null)
     {
@@ -44,6 +45,7 @@ public partial class DeviceEditorDialog : Window
             _isAccountDevice = existing.IsAccountDevice;
             _existingTarget = existing.Target;
             _existingPort = existing.Port;
+            _existingServerName = (existing.ServerDeviceName ?? "").Trim();
             if (_isAccountDevice)
             {
                 // 账号设备不展示设备码/地址：名称占位并锁定，保存时保留原目标与端口
@@ -51,6 +53,7 @@ public partial class DeviceEditorDialog : Window
                 TargetBox.IsEnabled = false;
                 PortBox.Text = existing.Port.ToString();
                 PortBox.IsEnabled = false;
+                ResetAliasBtn.Visibility = Visibility.Visible;
             }
             else
             {
@@ -115,6 +118,14 @@ public partial class DeviceEditorDialog : Window
     {
         DialogResult = false;
         Close();
+    }
+
+    private void ResetAliasBtn_Click(object sender, RoutedEventArgs e)
+    {
+        // 恢复服务器返回的默认设备名；保存时设备簿会清除自定义别名标记
+        AliasBox.Text = string.IsNullOrWhiteSpace(_existingServerName)
+            ? L10n.T("account.device_default")
+            : _existingServerName;
     }
 
     private void SaveBtn_Click(object sender, RoutedEventArgs e)
