@@ -46,7 +46,7 @@ public sealed class UserPrefsModel
     public long LastUpdateCheckEpoch { get; set; } = 0;
     public string SkippedUpdateVersion { get; set; } = "";
     public string AppLanguage { get; set; } = "system";
-    public bool? AutoStartHostOnLaunch { get; set; } = null;
+    public bool? AutoStartHostOnLaunch { get; set; } = true;
     public bool ShowTrayIcon { get; set; } = true;
     public bool MinimizeToTrayOnClose { get; set; } = false;
     public List<string> ReadAnnouncementIds { get; set; } = new();
@@ -573,21 +573,19 @@ public sealed class AppState : ObservableBase, IDisposable
         private set => SetField(ref _launchAtStartup, value);
     }
 
-    private bool _autoStartHostOnLaunch;
+    private bool _autoStartHostOnLaunch = true;
     public bool AutoStartHostOnLaunch
     {
         get => _autoStartHostOnLaunch;
         set
         {
-            if (SetField(ref _autoStartHostOnLaunch, value))
-            {
-                if (!_suppressServicePush)
-                {
-                    _prefs.AutoStartHostOnLaunch = value;
-                    SavePrefs();
-                    PushServicePatchIfActive(new ServiceHostConfigPatch { AutoStartHost = value });
-                }
-            }
+            // T-20: 本机被控默认始终随启动开启，设置、同步与旧配置均不能将其关闭
+            if (!SetField(ref _autoStartHostOnLaunch, true))
+                return;
+            _prefs.AutoStartHostOnLaunch = true;
+            SavePrefs();
+            if (!_suppressServicePush)
+                PushServicePatchIfActive(new ServiceHostConfigPatch { AutoStartHost = true });
         }
     }
 
@@ -889,11 +887,12 @@ public sealed class AppState : ObservableBase, IDisposable
     public bool AccountAutoHost
     {
         get => _accountAutoHost;
+        // T-20: 登录后自动允许同账户设备控制本机始终开启，不再提供关闭入口
         set
         {
-            if (SetField(ref _accountAutoHost, value))
+            if (SetField(ref _accountAutoHost, true))
             {
-                _prefs.AccountAutoHost = value;
+                _prefs.AccountAutoHost = true;
                 SavePrefs();
             }
         }
@@ -1097,7 +1096,9 @@ public sealed class AppState : ObservableBase, IDisposable
         _invertRemoteScroll = _prefs.InvertRemoteScroll;
         _captureScheme = string.IsNullOrWhiteSpace(_prefs.CaptureScheme) ? "main" : _prefs.CaptureScheme;
         _suppressAntiFraudWarning = _prefs.SuppressAntiFraudWarning;
-        _autoStartHostOnLaunch = _prefs.AutoStartHostOnLaunch ?? false;
+        // T-20: 旧配置 AutoStartHostOnLaunch=null/false 统一迁移为默认开启
+        _autoStartHostOnLaunch = true;
+        _prefs.AutoStartHostOnLaunch = true;
         _minimizeToTrayOnClose = _prefs.MinimizeToTrayOnClose;
         _showTrayIcon = _prefs.ShowTrayIcon || _minimizeToTrayOnClose;
         _prefs.ShowTrayIcon = _showTrayIcon;
@@ -1105,7 +1106,8 @@ public sealed class AppState : ObservableBase, IDisposable
         _prefs.AccountServerUrl = _accountServerUrl;
         _accountUsername = _prefs.AccountUsername ?? "";
         _accountToken = _prefs.AccountToken ?? "";
-        _accountAutoHost = _prefs.AccountAutoHost;
+        _accountAutoHost = true;
+        _prefs.AccountAutoHost = true;
         Updater.Policy = UpdateCheckPolicyExtensions.FromCode(_prefs.UpdatePolicy);
         Updater.Channel = UpdateChannelExtensions.FromCode(_prefs.UpdateChannel);
         Updater.LastCheckEpochSeconds = _prefs.LastUpdateCheckEpoch;
@@ -2628,7 +2630,7 @@ public sealed class AppState : ObservableBase, IDisposable
 
     private ServiceHostConfigPatch BuildCurrentServiceConfigPatch() => new()
     {
-        AutoStartHost = _autoStartHostOnLaunch,
+        AutoStartHost = true,
         HostPort = _hostPort,
         HostPin = _hostPin.Trim(),
         TargetFps = _targetFps,
@@ -2797,7 +2799,7 @@ public sealed class AppState : ObservableBase, IDisposable
             IsHostRunning = st.IsHostRunning;
             ActiveStreamCount = st.ActiveStreamCount;
             HostPort = st.HostPort > 0 ? st.HostPort : (ushort)39481;
-            AutoStartHostOnLaunch = st.AutoStartHost;
+            AutoStartHostOnLaunch = true;
 
             bool recentLocalPinEdit = Environment.TickCount64 - _lastLocalPinEditTickMs < 1500;
             if (!recentLocalPinEdit && !string.IsNullOrEmpty(st.HostPin) && st.HostPin != _hostPin)
@@ -2906,7 +2908,7 @@ public sealed class AppState : ObservableBase, IDisposable
             // Pre-seed ProgramData with the user's current identity & Host settings before starting SCM service.
             XingDuServiceConstants.MigrateUserConfigToProgramDataIfNeeded(userDir);
             var seededCfg = ServiceHostConfigStore.Load(XingDuServiceConstants.ServiceHostConfigPath);
-            seededCfg.AutoStartHost = _prefs.AutoStartHostOnLaunch ?? true;
+            seededCfg.AutoStartHost = true;
             seededCfg.HostPort = _hostPort;
             if (!string.IsNullOrWhiteSpace(_hostPin)) seededCfg.HostPin = _hostPin.Trim();
             seededCfg.TargetFps = _targetFps;

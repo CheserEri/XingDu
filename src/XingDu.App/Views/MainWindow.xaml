@@ -8,7 +8,7 @@
         MinWidth="900" MinHeight="480"
         WindowStartupLocation="Manual"
         WindowStyle="None"
-        FontFamily="Microsoft YaHei UI"
+        FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI Emoji, Segoe UI"
         FontSize="14"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"
@@ -189,13 +189,6 @@
                                 </Grid>
                                 <TextBlock x:Name="SidebarHostLabel" Text="{DynamicResource L_sidebar_host_off}" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource TextPrimary}" />
                             </StackPanel>
-                            <Button x:Name="SidebarHostToggleBtn"
-                                    Content="{DynamicResource L_sidebar_start}"
-                                    HorizontalAlignment="Right"
-                                    Padding="9,3"
-                                    FontSize="12"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                    Click="ToggleHostBtn_Click" />
                         </Grid>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Grid Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center">
@@ -473,14 +466,6 @@
                                                 ToolTip="{DynamicResource L_home_elevate_tip}"
                                                 Style="{StaticResource SecondaryButtonStyle}"
                                                 Click="RelaunchAdminBtn_Click" />
-                                    </StackPanel>
-                                    <StackPanel x:Name="HostAllowSwitchPanel" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="{DynamicResource L_assist_allow_switch}" FontSize="13" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                        <CheckBox x:Name="HostAllowSwitch"
-                                                  Style="{StaticResource ModernToggleSwitchStyle}"
-                                                  VerticalAlignment="Center"
-                                                  Checked="HostAllowSwitch_Changed"
-                                                  Unchecked="HostAllowSwitch_Changed" />
                                     </StackPanel>
                                 </Grid>
 
@@ -1381,19 +1366,6 @@
                                             </Border>
                                             <TextBlock Grid.Column="1" Text="{DynamicResource L_sec_launch_at_startup}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
                                             <CheckBox x:Name="LaunchAtStartupCheck" Grid.Column="2" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="LaunchAtStartupCheck_Changed" Unchecked="LaunchAtStartupCheck_Changed" />
-                                        </Grid>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE7F4;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
-                                            </Border>
-                                            <TextBlock Grid.Column="1" Text="{DynamicResource L_sec_auto_start_host}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="AutoStartHostCheck" Grid.Column="2" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="AutoStartHostCheck_Changed" Unchecked="AutoStartHostCheck_Changed" />
                                         </Grid>
                                         <Border Height="1" Background="{StaticResource DividerBrush}" />
                                         <Grid Margin="0,12">

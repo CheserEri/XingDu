@@ -193,10 +193,13 @@ public static class ServiceHostConfigStore
     public static ServiceHostConfigModel Load(string path)
     {
         ServiceHostConfigModel cfg = new();
+        bool existed = false;
+        bool needsSave = false;
         try
         {
             if (File.Exists(path))
             {
+                existed = true;
                 var loaded = JsonSerializer.Deserialize<ServiceHostConfigModel>(File.ReadAllText(path, Encoding.UTF8));
                 if (loaded != null) cfg = loaded;
             }
@@ -205,13 +208,20 @@ public static class ServiceHostConfigStore
         {
         }
 
+        // T-20: 旧配置 auto_start_host=false 统一迁移为开启，被控始终随服务启动
+        if (!cfg.AutoStartHost)
+        {
+            cfg.AutoStartHost = true;
+            if (existed) needsSave = true;
+        }
         if (string.IsNullOrWhiteSpace(cfg.HostPin))
         {
             cfg.HostPin = Random.Shared.Next(0, 1_000_000).ToString("D6");
-            Save(path, cfg);
+            needsSave = true;
         }
         if (cfg.HostPort == 0) cfg.HostPort = 39481;
         if (cfg.TargetFps is not (30 or 45 or 60)) cfg.TargetFps = 45;
+        if (needsSave) Save(path, cfg);
         return cfg;
     }
 

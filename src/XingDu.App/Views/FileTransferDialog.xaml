@@ -8,7 +8,7 @@
         MinHeight="480"
         WindowStartupLocation="CenterOwner"
         Background="#F5F6F8"
-        FontFamily="Microsoft YaHei UI"
+        FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI Emoji, Segoe UI"
         FontSize="14"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"

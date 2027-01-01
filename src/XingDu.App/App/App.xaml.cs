@@ -116,7 +116,8 @@ public partial class XingDuApplication : System.Windows.Application
             exArgs.Handled = true;
         };
 
-        if (!isE2E && (autoStartHost || _state.AutoStartHostOnLaunch))
+        // T-20: 被控（Host）默认始终随软件启动自动开启，服务模式与普通模式一致，不再受开关或反诈确认弹窗阻断。
+        if (!isE2E)
         {
             bool fromAdminRelaunch = autoStartHost;
             Dispatcher.BeginInvoke(async () =>
@@ -124,7 +125,7 @@ public partial class XingDuApplication : System.Windows.Application
                 await _state.RefreshServiceStateAsync(initialSync: true);
                 if (_state.IsServiceModeActive)
                 {
-                    if (fromAdminRelaunch && !_state.IsHostRunning)
+                    if (!_state.IsHostRunning)
                         _state.StartHost();
                     return;
                 }
@@ -369,7 +370,6 @@ public partial class XingDuApplication : System.Windows.Application
         }
 
         AddTrayItem(L10n.T("tray.open_main"), (_, _) => Dispatcher.Invoke(ShowMainWindow));
-        AddTrayItem(L10n.T("tray.toggle_host"), (_, _) => Dispatcher.Invoke(() => _mainWindow?.ToggleHostWithAntiFraudCheck()));
         if (_state != null && !_state.IsRunningAsAdministrator)
         {
             AddTrayItem(L10n.T("tray.relaunch_admin"), (_, _) => Dispatcher.Invoke(() => _state?.RelaunchAsAdministrator()));

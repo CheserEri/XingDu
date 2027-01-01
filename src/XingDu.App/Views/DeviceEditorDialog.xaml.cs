@@ -111,7 +111,7 @@ public partial class DeviceEditorDialog : Window
         _isPasswordRevealed = !_isPasswordRevealed;
         PasswordBox.Visibility = _isPasswordRevealed ? Visibility.Visible : Visibility.Collapsed;
         PasswordSecureBox.Visibility = _isPasswordRevealed ? Visibility.Collapsed : Visibility.Visible;
-        ToggleDialogPwEyeBtn.Content = _isPasswordRevealed ? "🙈" : "👁";
+        ToggleDialogPwEyeBtn.Content = _isPasswordRevealed ? "\uE7B3" : "\uE890";
     }
 
     private void CancelBtn_Click(object sender, RoutedEventArgs e)

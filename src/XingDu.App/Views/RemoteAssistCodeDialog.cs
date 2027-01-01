@@ -48,6 +48,7 @@ public sealed class RemoteAssistCodeDialog : Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
+        FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI Emoji, Segoe UI");
         SetResourceReference(BackgroundProperty, "AppWindowBg");
 
         var root = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };

@@ -121,6 +121,7 @@ public sealed class GroupChatDialog : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
+        FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI Emoji, Segoe UI");
         UseLayoutRounding = true;
         SnapsToDevicePixels = true;
         Background = (SolidColorBrush)System.Windows.Application.Current.FindResource("CardBg");
@@ -523,6 +524,7 @@ public sealed class AnnouncementsDialog : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
+        FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI Emoji, Segoe UI");
         UseLayoutRounding = true;
         SnapsToDevicePixels = true;
         Background = (SolidColorBrush)System.Windows.Application.Current.FindResource("CardBg");

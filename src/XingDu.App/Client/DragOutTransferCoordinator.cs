@@ -820,6 +820,7 @@ internal sealed class DragTransferHudWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
+        FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI Emoji, Segoe UI");
         UseLayoutRounding = true;
         SnapsToDevicePixels = true;
 

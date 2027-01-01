@@ -36,7 +36,6 @@ public partial class MainWindow : Window
     private string _selectedGroupFilter = FilterAll;
     private bool _isDrawerCollapsed;
     private bool _isDraggingDrawerSplitter;
-    private bool _isShowingAntiFraudDialog;
     private string? _lastLanPeersSignature;
     private string? _lastRecentStripSignature;
     private string? _lastGroupFilterSignature;
@@ -401,8 +400,6 @@ public partial class MainWindow : Window
                 ? (SolidColorBrush)FindResource("OnlineGreen")
                 : new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
             SidebarHostLabel.Text = _state.IsHostRunning ? L10n.T("sidebar.host_on") : L10n.T("sidebar.host_off");
-            SidebarHostToggleBtn.Content = _state.IsHostRunning ? L10n.T("sidebar.stop") : L10n.T("sidebar.start");
-            SidebarHostToggleBtn.Style = (Style)FindResource(_state.IsHostRunning ? "SecondaryButtonStyle" : "PrimaryButtonStyle");
 
             SidebarClientDot.Fill = _state.ConnectedHostCount > 0
                 ? (SolidColorBrush)FindResource("AccentBrush")
@@ -449,10 +446,6 @@ public partial class MainWindow : Window
             bool trustedBypass = !_state.RequirePinAlways;
             if (HostTrustedBypassSwitch.IsChecked != trustedBypass)
                 HostTrustedBypassSwitch.IsChecked = trustedBypass;
-
-            if (HostAllowSwitch.IsChecked != _state.IsHostRunning)
-                HostAllowSwitch.IsChecked = _state.IsHostRunning;
-            HostAllowSwitchPanel.IsEnabled = true;
 
             string coordText = _state.IsHostRunning
                 ? _state.CoordStatusText
@@ -604,8 +597,6 @@ public partial class MainWindow : Window
             UninstallServiceBtn.IsEnabled = !svcBusy;
             LaunchAtStartupCheck.IsChecked = _state.LaunchAtStartup;
             LaunchAtStartupCheck.IsEnabled = !svcBusy;
-            AutoStartHostCheck.IsChecked = _state.AutoStartHostOnLaunch;
-            AutoStartHostCheck.IsEnabled = !svcBusy;
             ShowTrayIconCheck.IsChecked = _state.ShowTrayIcon;
             MinimizeToTrayCheck.IsChecked = _state.MinimizeToTrayOnClose;
 
@@ -2320,13 +2311,6 @@ public partial class MainWindow : Window
     private void SettingsTabKeyboardBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.SettingsKeyboard;
     private void SettingsTabNetworkBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.NetworkLogs;
 
-    private void HostAllowSwitch_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_syncingUi || !IsInitialized) return;
-        if ((HostAllowSwitch.IsChecked == true) != _state.IsHostRunning)
-            ToggleHostWithAntiFraudCheck();
-    }
-
     private void HowAddDeviceBtn_Click(object sender, RoutedEventArgs e)
     {
         try { Process.Start(new ProcessStartInfo(GithubRepoUrl + "#readme") { UseShellExecute = true }); } catch { }
@@ -2683,59 +2667,7 @@ public partial class MainWindow : Window
     private void NavNetworkBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.NetworkLogs;
     private void NavSettingsBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.GeneralSettings;
 
-    private void ToggleHostBtn_Click(object sender, RoutedEventArgs e) => ToggleHostWithAntiFraudCheck();
-    private void StartHostBtn_Click(object sender, RoutedEventArgs e) => StartHostWithAntiFraudCheck();
     private void DisconnectAllBtn_Click(object sender, RoutedEventArgs e) => _state.DisconnectAllClientSessions();
-
-    public void ToggleHostWithAntiFraudCheck()
-    {
-        if (_state.IsHostRunning)
-            _state.StopHostService();
-        else
-            StartHostWithAntiFraudCheck();
-    }
-
-    public void StartHostWithAntiFraudCheck()
-    {
-        if (_state.IsHostRunning || _isShowingAntiFraudDialog)
-            return;
-
-        if (!_state.SuppressAntiFraudWarning)
-        {
-            _isShowingAntiFraudDialog = true;
-            try
-            {
-                var dlg = new AntiFraudWarningDialog();
-                if (IsVisible && WindowState != WindowState.Minimized)
-                {
-                    dlg.Owner = this;
-                    dlg.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                }
-                else
-                {
-                    dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-                    dlg.Topmost = true;
-                }
-
-                if (dlg.ShowDialog() != true)
-                {
-                    _state.StatusLog = L10n.T("state.host_start_cancelled");
-                    return;
-                }
-
-                if (dlg.DontShowAgain)
-                {
-                    _state.SuppressAntiFraudWarning = true;
-                }
-            }
-            finally
-            {
-                _isShowingAntiFraudDialog = false;
-            }
-        }
-
-        _state.StartHost();
-    }
 
     private void CopyMyCodeBtn_Click(object sender, RoutedEventArgs e) => _state.CopyMyDeviceCode();
     private void CopyInviteBtn_Click(object sender, RoutedEventArgs e) => _state.CopyInvitationBundle();
@@ -3034,12 +2966,6 @@ public partial class MainWindow : Window
     {
         if (_syncingUi || !IsInitialized) return;
         await _state.SetLaunchAtStartupAsync(LaunchAtStartupCheck.IsChecked == true);
-    }
-
-    private void AutoStartHostCheck_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_syncingUi || !IsInitialized) return;
-        _state.AutoStartHostOnLaunch = AutoStartHostCheck.IsChecked == true;
     }
 
     private void ShowTrayIconCheck_Changed(object sender, RoutedEventArgs e)

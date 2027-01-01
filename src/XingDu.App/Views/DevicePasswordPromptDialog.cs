@@ -24,6 +24,7 @@ public sealed class DevicePasswordPromptDialog : Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
+        FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI Emoji, Segoe UI");
         SetResourceReference(BackgroundProperty, "AppWindowBg");
 
         var root = new StackPanel

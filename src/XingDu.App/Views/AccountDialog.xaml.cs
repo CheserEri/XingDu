@@ -16,7 +16,6 @@ public partial class AccountDialog : Window
         InitializeComponent();
 
         ServerBox.Text = _state.AccountServerUrl;
-        AutoHostCheck.IsChecked = _state.AccountAutoHost;
         RefreshView();
     }
 
@@ -60,7 +59,6 @@ public partial class AccountDialog : Window
     private void ApplyCommonInputs()
     {
         _state.AccountServerUrl = AccountApiClient.NormalizeServerUrl(ServerBox.Text);
-        _state.AccountAutoHost = AutoHostCheck.IsChecked == true;
     }
 
     private async void LoginBtn_Click(object sender, RoutedEventArgs e)

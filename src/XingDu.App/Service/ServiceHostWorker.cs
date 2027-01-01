@@ -196,10 +196,8 @@ public sealed class ServiceHostWorker : IDisposable
         );
         _identityRefreshTimer.Start();
 
-        if (_cfg.AutoStartHost)
-        {
-            _dispatcher.BeginInvoke(() => StartHostInternal(_cfg.HostPort, _cfg.HostPin));
-        }
+        // T-20: 被控始终随服务/软件启动自动开启，不再受 auto_start_host 开关控制
+        _dispatcher.BeginInvoke(() => StartHostInternal(_cfg.HostPort, _cfg.HostPin));
 
         Dispatcher.Run();
     }
@@ -892,7 +890,8 @@ public sealed class ServiceHostWorker : IDisposable
         bool pinOrPortChanged = false;
         bool wanChanged = false;
 
-        if (p.AutoStartHost.HasValue) _cfg.AutoStartHost = p.AutoStartHost.Value;
+        // T-20: 忽略任何关闭自动被控的配置同步，始终强制开启
+        if (p.AutoStartHost.HasValue) _cfg.AutoStartHost = true;
         if (p.HostPort.HasValue && p.HostPort.Value > 0 && p.HostPort.Value != _cfg.HostPort)
         {
             _cfg.HostPort = p.HostPort.Value;

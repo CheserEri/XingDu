@@ -4,6 +4,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:views="clr-namespace:XingDu.Views"
         Title="{DynamicResource L_editor_win_title}"
+        FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI Emoji, Segoe UI"
         Width="496"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
@@ -142,10 +143,11 @@
                                      TextChanged="PasswordBox_TextChanged" />
                             <Button x:Name="ToggleDialogPwEyeBtn"
                                     Grid.Column="2"
-                                    Content="👁"
+                                    Content="&#xE890;"
+                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                     ToolTip="{DynamicResource L_home_partner_pin_eye_tip}"
                                     Padding="9,5"
-                                    FontSize="12"
+                                    FontSize="14"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Click="ToggleDialogPwEyeBtn_Click" />
                         </Grid>
