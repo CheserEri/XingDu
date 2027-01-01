@@ -324,7 +324,8 @@ public sealed class ServiceHostWorker : IDisposable
                     _notificationMonitor.Stop();
                     _clipboardSync.Stop();
                     StopAllStreams();
-                    if (allInboundEnded && _isHostRunning && !_isApplyingPinChange)
+                    // 仅“每次连接都需要访问密码”模式才轮换临时验证码；已信任设备免密模式保留用户固定的设备密码
+                    if (allInboundEnded && _isHostRunning && !_isApplyingPinChange && _cachedIdentity?.RequirePinAlways == true)
                         RegeneratePinInternal(strong: false);
                 }
             });

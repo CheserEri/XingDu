@@ -1216,7 +1216,8 @@ public sealed class AppState : ObservableBase, IDisposable
                     if (ConnectedHostCount == 0)
                         ClipboardSync.Stop();
                     StopAllHostStreams();
-                    if (allInboundEnded && IsHostRunning && !_isApplyingHostPin)
+                    // 仅“每次连接都需要访问密码”模式才轮换临时验证码；已信任设备免密模式保留用户固定的设备密码
+                    if (allInboundEnded && IsHostRunning && !_isApplyingHostPin && RequirePinAlways)
                         RefreshHostPinAfterInboundSession();
                 }
                 StateMutated?.Invoke();
@@ -2090,7 +2091,7 @@ public sealed class AppState : ObservableBase, IDisposable
 
     private void RefreshHostPinAfterInboundSession()
     {
-        if (!IsHostRunning || _isApplyingHostPin)
+        if (!IsHostRunning || _isApplyingHostPin || !RequirePinAlways)
             return;
         ApplyHostPinChange(GenerateTemporaryCode());
         if (IsHostRunning)
