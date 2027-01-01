@@ -190,7 +190,7 @@ public partial class ProxyWindow : Window
 
         try
         {
-            SessionBrandIcon.Source = new BitmapImage(new Uri("pack://application:,,,/Resources/UuBrandLogo.png", UriKind.Absolute));
+            SessionBrandIcon.Source = new BitmapImage(new Uri("pack://application:,,,/Resources/BrandLogo.png", UriKind.Absolute));
         }
         catch { }
 

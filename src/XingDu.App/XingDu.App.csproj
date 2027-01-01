@@ -11,7 +11,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>XingDu</AssemblyName>
     <RootNamespace>XingDu</RootNamespace>
-    <Version>0.14.5</Version>
+    <Version>0.14.6</Version>
     <Company>XingDu</Company>
     <Product>星渡</Product>
     <Description>星渡 (XingDu) - 免费开源远程控制与独家单应用无缝窗口工具 (Windows 控制端 &amp; 被控端)</Description>
@@ -28,7 +28,7 @@
     <ApplicationDefinition Remove="App\App.xaml" />
     <Resource Include="Resources\AppIcon.png" />
     <Resource Include="Resources\AppIcon.ico" />
-    <Resource Include="Resources\UuBrandLogo.png" />
+    <Resource Include="Resources\BrandLogo.png" />
     <None Include="Native\xingdu_media.dll" Link="xingdu_media.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -122,7 +122,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var brandUri = new Uri("pack://application:,,,/Resources/UuBrandLogo.png", UriKind.Absolute);
+            var brandUri = new Uri("pack://application:,,,/Resources/BrandLogo.png", UriKind.Absolute);
             var brandImg = new System.Windows.Media.Imaging.BitmapImage(brandUri);
             BrandLogoImage.Source = brandImg;
             Icon = brandImg;
