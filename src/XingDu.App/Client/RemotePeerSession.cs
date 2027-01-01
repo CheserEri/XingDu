@@ -438,6 +438,8 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
     public Action? OnStateMutated { get; set; }
     public Action<RemotePeerSession, string, string>? OnConnected { get; set; }
     public Action<string>? OnStatusLog { get; set; }
+    public Action<RemotePeerSession>? OnFileTransferRequested { get; set; }
+    public KeyboardShortcutManager? Shortcuts { get; set; }
     public Action<string, int, string?, string?, string?>? OnRemoteClipboard { get; set; }
     public Action<string>? OnRemoteClipboardFile { get; set; }
     public Action? OnBeforePasteShortcut { get; set; }
@@ -480,6 +482,43 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
             LinkBadge = L10n.T("sess.handshaking");
         foreach (var pw in _proxyWindows.Values)
             pw.RefreshLocalizedUi();
+    }
+
+    /// <summary>远控窗口触发功能快捷键后，处理需要会话级上下文（多窗口/断开/观看模式/文件传输）的动作。</summary>
+    public void HandleFunctionShortcutFromProxy(string actionId, ProxyWindow? source = null)
+    {
+        switch (actionId)
+        {
+            case FunctionShortcutCatalog.ExitRemote:
+                Disconnect();
+                CleanupSessionWindows();
+                OnStateMutated?.Invoke();
+                break;
+            case FunctionShortcutCatalog.SwitchWindow:
+                FocusNextProxyWindow(source);
+                break;
+            case FunctionShortcutCatalog.ViewMode:
+                IsViewOnly = !IsViewOnly;
+                break;
+            case FunctionShortcutCatalog.FileTransfer:
+                OnFileTransferRequested?.Invoke(this);
+                break;
+        }
+    }
+
+    private void FocusNextProxyWindow(ProxyWindow? source)
+    {
+        var wins = _proxyWindows.Values.Where(w => !w.IsFloatingPopover).ToList();
+        if (wins.Count < 2) return;
+        int idx = source != null ? wins.IndexOf(source) : -1;
+        var next = wins[(idx + 1) % wins.Count];
+        if (next.WindowState == WindowState.Minimized)
+            next.WindowState = WindowState.Normal;
+        next.Show();
+        next.Activate();
+        next.Topmost = true;
+        next.Topmost = false;
+        next.Focus();
     }
 
     private void SetupCallbacks()
@@ -1247,6 +1286,8 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
             MapCtrlToMacCommand = _mapCtrlToMacCommandPref && _remoteIsMacOs,
             InvertRemoteScroll = _invertRemoteScroll
         };
+        pw.Shortcuts = Shortcuts;
+        pw.OnFunctionShortcut = actionId => HandleFunctionShortcutFromProxy(actionId, pw);
         if (renderer.IsHevcFallbackActive)
             pw.ShowHevcUnsupportedNotice();
 

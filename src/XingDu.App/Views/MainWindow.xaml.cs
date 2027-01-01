@@ -206,6 +206,14 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() => OpenDevicePasswordPromptDialog(dev, autoDesk));
         _state.ReauthCodePromptRequested += (target, alias) =>
             Dispatcher.BeginInvoke(new Action(() => PromptPartnerCodeAndConnect(target, alias, alwaysPersist: true)));
+        _state.FileTransferRequested += sess => Dispatcher.BeginInvoke(new Action(() => OpenFileTransferForSession(sess)));
+        _state.Shortcuts.Changed += () => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            UpdateBossHotkeyRegistration();
+            if (KeyboardSettingsRoot != null)
+                RebuildKeyboardSettingsPage();
+        }));
+        SourceInitialized += (_, _) => InitBossHotkeyHook();
         _state.LogEntries.CollectionChanged += OnLogEntriesChanged;
     }
 
@@ -358,6 +366,8 @@ public partial class MainWindow : Window
             SettingsPanelGeneral.Visibility = _state.SelectedTab == SidebarTab.GeneralSettings ? Visibility.Visible : Visibility.Collapsed;
             PageSecurityPermissions.Visibility = _state.SelectedTab == SidebarTab.SecurityPermissions ? Visibility.Visible : Visibility.Collapsed;
             SettingsPanelKeyboard.Visibility = _state.SelectedTab == SidebarTab.SettingsKeyboard ? Visibility.Visible : Visibility.Collapsed;
+            if (_state.SelectedTab == SidebarTab.SettingsKeyboard)
+                EnsureKeyboardSettingsPage();
             PageNetworkLogs.Visibility = _state.SelectedTab == SidebarTab.NetworkLogs ? Visibility.Visible : Visibility.Collapsed;
 
             ApplySettingsTabStyle(SettingsTabGeneralBtn, _state.SelectedTab == SidebarTab.GeneralSettings);

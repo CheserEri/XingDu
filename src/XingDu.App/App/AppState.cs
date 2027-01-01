@@ -56,6 +56,10 @@ public sealed class UserPrefsModel
     public bool AccountAutoHost { get; set; } = true;
     public string DeviceName { get; set; } = "";
     public List<string> RemovedAccountDeviceIds { get; set; } = new();
+    /// <summary>功能快捷键覆盖表：ActionId → 规范化组合（空串表示显式未设置；缺省按默认键）。</summary>
+    public Dictionary<string, string> FunctionShortcuts { get; set; } = new();
+    /// <summary>仅控制端响应的快捷键列表（规范化组合）。</summary>
+    public List<string> ControllerShortcuts { get; set; } = new();
 }
 
 /// <summary>
@@ -80,6 +84,10 @@ public sealed class AppState : ObservableBase, IDisposable
     public NotificationBadgeMonitor NotificationMonitor { get; } = new();
     public ClientNotificationManager ClientNotificationManager { get; } = new();
     public DeviceBookStore DeviceBook { get; }
+    public KeyboardShortcutManager Shortcuts { get; } = new();
+
+    /// <summary>远控中触发「打开文件传输功能」快捷键时请求 UI 打开传输窗口。</summary>
+    public event Action<RemotePeerSession>? FileTransferRequested;
 
     private readonly string? _customConfigDir;
     private readonly string _prefsPath;
@@ -975,6 +983,13 @@ public sealed class AppState : ObservableBase, IDisposable
         _prefsPath = Path.Combine(appDataDir, "windows_prefs.json");
 
         LoadPrefs();
+        Shortcuts.Load(_prefs.FunctionShortcuts, _prefs.ControllerShortcuts);
+        Shortcuts.Changed += () =>
+        {
+            _prefs.FunctionShortcuts = Shortcuts.ExportFunctionOverrides();
+            _prefs.ControllerShortcuts = Shortcuts.ExportControllerShortcuts();
+            SavePrefs();
+        };
         _statusLog = L10n.T("status.ready");
         _coordStatusText = L10n.T("host.coord_off");
         L10n.LanguageChanged += OnLanguageChanged;
@@ -1892,6 +1907,8 @@ public sealed class AppState : ObservableBase, IDisposable
         };
         sess.SetLanUnlimitedQualityEnabled(_lanUnlimitedQualityEnabled);
         sess.ApplyStreamQuality(_defaultQualityMode);
+        sess.Shortcuts = Shortcuts;
+        sess.OnFileTransferRequested = s => FileTransferRequested?.Invoke(s);
         sess.Bridge.SetAccountLink(_accountServerUrl, _accountToken, MyRawDeviceCode);
 
         sess.OnStateMutated = () =>

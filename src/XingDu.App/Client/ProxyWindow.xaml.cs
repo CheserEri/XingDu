@@ -143,6 +143,9 @@ public partial class ProxyWindow : Window
     private uint? _remoteCopyClipboardSeq;
     private readonly List<DragOutItemDescriptor> _pendingDragOutItems = new();
     private readonly Dictionary<int, (uint WindowId, uint CgKey, uint Modifiers)> _activeSentKeys = new();
+    private readonly HashSet<int> _localOnlyShortcutVks = new();
+    private readonly HashSet<int> _handledFunctionVks = new();
+    private bool _remoteMouseMode;
     private System.Windows.Input.Cursor _remoteCursor = System.Windows.Input.Cursors.Arrow;
 
     private (Rect ParentBounds, double RelX, double RelY, System.Windows.Size FallbackSize)? _popoverPlacement;
@@ -162,6 +165,8 @@ public partial class ProxyWindow : Window
     public Action<VideoStreamTelemetry>? OnTelemetry { get; set; }
     public Action<uint, int>? OnDisplayLongEdgeChanged { get; set; }
     public Action<bool>? OnRequestHostScreenOff { get; set; }
+    public KeyboardShortcutManager? Shortcuts { get; set; }
+    public Action<string>? OnFunctionShortcut { get; set; }
 
     private readonly EventHandler _onRenderTierChanged;
     private int _lastReportedLongEdge;
@@ -289,7 +294,12 @@ public partial class ProxyWindow : Window
                 RepositionDetachedBar();
             }
         };
-        Deactivated += (_, _) => ReleaseAllTrackedKeys();
+        Deactivated += (_, _) =>
+        {
+            _localOnlyShortcutVks.Clear();
+            _handledFunctionVks.Clear();
+            ReleaseAllTrackedKeys();
+        };
         Closing += (_, _) =>
         {
             RenderCapability.TierChanged -= _onRenderTierChanged;
@@ -317,6 +327,7 @@ public partial class ProxyWindow : Window
         InteractiveSurface.PreviewKeyDown += OnSurfacePreviewKeyDown;
         InteractiveSurface.PreviewKeyUp += OnSurfacePreviewKeyUp;
         PreviewKeyDown += OnWindowPreviewKeyDown;
+        PreviewKeyUp += OnWindowPreviewKeyUp;
         InteractiveSurface.IsKeyboardFocusWithinChanged += (_, _) =>
         {
             if (!InteractiveSurface.IsKeyboardFocusWithin)
@@ -1713,9 +1724,14 @@ public partial class ProxyWindow : Window
 
     private void OnSurfacePreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        int localVk = KeyInterop.VirtualKeyFromKey(actualKey);
+        if (_localOnlyShortcutVks.Contains(localVk))
+            return;
+        if (_handledFunctionVks.Contains(localVk))
+            return;
         if (_viewOnly) return;
         if (_currentWindowId == 0) return;
-        Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
 
         // Let Windows Chinese/Japanese/Korean IME process composition keys unimpeded!
         if (actualKey == Key.ImeProcessed)
@@ -1764,8 +1780,13 @@ public partial class ProxyWindow : Window
 
     private void OnSurfacePreviewKeyUp(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (_viewOnly) return;
         Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        int localVk = KeyInterop.VirtualKeyFromKey(actualKey);
+        if (_localOnlyShortcutVks.Remove(localVk))
+            return;
+        if (_handledFunctionVks.Contains(localVk))
+            return;
+        if (_viewOnly) return;
         if (actualKey == Key.ImeProcessed) return;
 
         if (!KeyCodeMapper.TryMapWpfKeyToCgKeyCode(actualKey, out uint cgKey, out int vk))
@@ -1855,6 +1876,11 @@ public partial class ProxyWindow : Window
     private void OnSurfaceTextInput(object sender, TextCompositionEventArgs e)
     {
         _isImeComposing = false;
+        if (_localOnlyShortcutVks.Count > 0)
+        {
+            e.Handled = true;
+            return;
+        }
         if (_viewOnly) return;
         if (_currentWindowId == 0 || string.IsNullOrEmpty(e.Text))
             return;
@@ -3046,11 +3072,13 @@ public partial class ProxyWindow : Window
         ToggleCapsuleMaximize(proportional: false);
     }
 
-    /// <summary>F11 切换全屏；全屏下 Esc 退出全屏（其余按键照常透传给远端）。</summary>
+    /// <summary>F11 切换全屏；全屏下 Esc 退出全屏；优先处理设置-键盘页配置的本地快捷键。</summary>
     private void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (IsFloatingPopover) return;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (TryHandleShortcutKey(key, e))
+            return;
         if (key == Key.F11 && _currentWindowId != 0)
         {
             e.Handled = true;
@@ -3061,6 +3089,95 @@ public partial class ProxyWindow : Window
         {
             e.Handled = true;
             ToggleCapsuleMaximize(proportional: false);
+        }
+    }
+
+    private void OnWindowPreviewKeyUp(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        int vk = KeyInterop.VirtualKeyFromKey(key);
+        if (_handledFunctionVks.Remove(vk))
+            e.Handled = true;
+    }
+
+    private bool TryHandleShortcutKey(Key key, System.Windows.Input.KeyEventArgs e)
+    {
+        if (Shortcuts == null || key == Key.ImeProcessed) return false;
+        int vk = KeyInterop.VirtualKeyFromKey(key);
+        if (vk == 0) return false;
+        ShortcutModifiers mods = KeyChord.FromWpfModifiers(Keyboard.Modifiers);
+
+        string? actionId = Shortcuts.MatchFunctionShortcut(vk, mods);
+        if (!string.IsNullOrEmpty(actionId))
+        {
+            e.Handled = true;
+            if (!e.IsRepeat)
+            {
+                _handledFunctionVks.Add(vk);
+                ReleaseAllTrackedKeys();
+                ExecuteFunctionShortcut(actionId);
+            }
+            return true;
+        }
+
+        if (Shortcuts.IsControllerOnlyShortcut(vk, mods))
+        {
+            // 仅控制端响应：不转发到被控端，但保留本地系统处理（不设置 e.Handled）
+            if (!e.IsRepeat)
+                _localOnlyShortcutVks.Add(vk);
+            ReleaseAllTrackedKeys();
+            return true;
+        }
+        return false;
+    }
+
+    private void ExecuteFunctionShortcut(string actionId)
+    {
+        switch (actionId)
+        {
+            case FunctionShortcutCatalog.Fullscreen:
+                if (!IsFloatingPopover)
+                    ToggleCapsuleMaximize(proportional: false);
+                break;
+            case FunctionShortcutCatalog.ToggleMute:
+                OnToggleAudioMute?.Invoke();
+                break;
+            case FunctionShortcutCatalog.SendCtrlAltDel:
+                SendChord(117 /* Delete */, KeyCodeMapper.ModCtrl | KeyCodeMapper.ModAlt);
+                break;
+            case FunctionShortcutCatalog.NetworkStatus:
+                SetDebugHudVisible(!_isDebugHudEnabled);
+                break;
+            case FunctionShortcutCatalog.Toolbar:
+            case FunctionShortcutCatalog.FloatingBall:
+                SetTitlebarDetached(!_isTitlebarDetached);
+                break;
+            case FunctionShortcutCatalog.RemoteMouse:
+                ToggleRemoteMouseMode();
+                break;
+            default:
+                OnFunctionShortcut?.Invoke(actionId);
+                break;
+        }
+    }
+
+    /// <summary>「使用被控端鼠标/解锁鼠标」：在被控端鼠标模式（捕获并隐藏本机光标）与本地解锁模式之间切换。</summary>
+    private void ToggleRemoteMouseMode()
+    {
+        _remoteMouseMode = !_remoteMouseMode;
+        if (_remoteMouseMode)
+        {
+            if (!IsFloatingPopover)
+            {
+                Mouse.Capture(InteractiveSurface);
+                InteractiveSurface.Cursor = System.Windows.Input.Cursors.None;
+            }
+        }
+        else
+        {
+            if (InteractiveSurface.IsMouseCaptured)
+                InteractiveSurface.ReleaseMouseCapture();
+            InteractiveSurface.Cursor = _remoteCursor;
         }
     }
 

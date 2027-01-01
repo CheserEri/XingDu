@@ -1550,6 +1550,83 @@
                                         </Grid>
                                     </StackPanel>
                                 </Border>
+
+                                <TextBlock Text="{DynamicResource L_settings_section_sound_input}" Style="{StaticResource SettingsSectionCaptionStyle}" />
+                                <Border Style="{StaticResource CardBorderStyle}" Padding="20,4">
+                                    <StackPanel>
+                                        <Grid Margin="0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource L_sec_remote_audio}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
+                                            <CheckBox x:Name="RemoteAudioCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
+                                        </Grid>
+                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
+                                        <Grid Margin="0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource L_sec_mute_host_audio}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
+                                            <CheckBox x:Name="MuteHostAudioCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
+                                        </Grid>
+                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
+                                        <Grid Margin="0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource L_sec_clipboard_sync}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
+                                            <CheckBox x:Name="ClipboardSyncCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
+                                        </Grid>
+                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
+                                        <Grid Margin="0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource L_sec_notif_sync}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
+                                            <CheckBox x:Name="NotifSyncCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
+                                        </Grid>
+                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
+                                        <Grid Margin="0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource L_sec_map_ctrl_cmd}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
+                                            <CheckBox x:Name="MapCtrlToCmdCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
+                                        </Grid>
+                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
+                                        <Grid Margin="0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource L_sec_invert_remote_scroll}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
+                                            <CheckBox x:Name="InvertRemoteScrollCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
+                                        </Grid>
+                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
+                                        <Grid Margin="0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource L_sec_silent_click}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
+                                            <CheckBox x:Name="SilentClickCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
+                                        </Grid>
+                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
+                                        <Grid Margin="0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource L_sec_hover_cursor}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
+                                            <CheckBox x:Name="HoverCursorCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </ScrollViewer>
 
@@ -1621,89 +1698,7 @@
 
                         <!-- ================= 键盘 ================= -->
                         <ScrollViewer x:Name="SettingsPanelKeyboard" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                            <StackPanel>
-                                <TextBlock Text="{DynamicResource L_settings_section_sound}" Style="{StaticResource SettingsSectionCaptionStyle}" Margin="2,0,0,8" />
-                                <Border Style="{StaticResource CardBorderStyle}" Padding="20,4">
-                                    <StackPanel>
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{DynamicResource L_sec_remote_audio}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="RemoteAudioCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
-                                        </Grid>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{DynamicResource L_sec_mute_host_audio}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="MuteHostAudioCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-
-                                <TextBlock Text="{DynamicResource L_settings_section_input}" Style="{StaticResource SettingsSectionCaptionStyle}" />
-                                <Border Style="{StaticResource CardBorderStyle}" Padding="20,4">
-                                    <StackPanel>
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{DynamicResource L_sec_clipboard_sync}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="ClipboardSyncCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
-                                        </Grid>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{DynamicResource L_sec_notif_sync}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="NotifSyncCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
-                                        </Grid>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{DynamicResource L_sec_map_ctrl_cmd}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="MapCtrlToCmdCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
-                                        </Grid>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{DynamicResource L_sec_invert_remote_scroll}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="InvertRemoteScrollCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
-                                        </Grid>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{DynamicResource L_sec_silent_click}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="SilentClickCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
-                                        </Grid>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" />
-                                        <Grid Margin="0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{DynamicResource L_sec_hover_cursor}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
-                                            <CheckBox x:Name="HoverCursorCheck" Grid.Column="1" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
+                            <StackPanel x:Name="KeyboardSettingsRoot" Margin="0,0,6,16" />
                         </ScrollViewer>
 
                         <!-- ================= 网络 ================= -->
