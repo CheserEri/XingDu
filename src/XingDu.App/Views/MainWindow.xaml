@@ -271,8 +271,7 @@
                         <StackPanel x:Name="DetailEmptyPanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,90,0,0">
                             <TextBlock Text="&#xE977;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="40" Foreground="{StaticResource TextPlaceholder}" HorizontalAlignment="Center" Margin="0,0,0,12" />
                             <TextBlock Text="{DynamicResource L_detail_empty_title}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center" />
-                            <TextBlock Text="{DynamicResource L_detail_empty_desc}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,6,0,14" />
-                            <Button Content="{DynamicResource L_all_add_device}" HorizontalAlignment="Center" Style="{StaticResource PrimaryButtonStyle}" Click="AddDeviceBtn_Click" />
+                            <TextBlock Text="{DynamicResource L_detail_empty_desc}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,6,0,0" />
                         </StackPanel>
 
                         <StackPanel x:Name="DetailContentPanel">
@@ -684,57 +683,18 @@
 
                     <!-- Header + Banner + Search row -->
                     <StackPanel Grid.Row="0" Margin="32,8,32,0">
-                        <Grid>
-                            <TextBlock Text="{DynamicResource L_all_title}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
-                            <Button x:Name="TopAddDeviceBtn"
-                                    Content="{DynamicResource L_all_add_device}"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Center"
-                                    Padding="14,6"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                    Click="AddDeviceBtn_Click" />
-                        </Grid>
+                        <TextBlock Text="{DynamicResource L_all_title}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
 
-                        <Border x:Name="AddDeviceBanner"
-                                Background="#FFFFFF"
+                        <Border Background="#F3F8FF"
                                 BorderBrush="{StaticResource CardBorder}"
                                 BorderThickness="1"
                                 CornerRadius="10"
-                                Padding="16,12"
+                                Padding="14,10"
                                 Margin="0,14,0,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Width="38" Height="38" CornerRadius="9" Background="{StaticResource IconTileBlueBg}" VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <TextBlock Text="&#xE977;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{StaticResource IconTileBlueFg}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{DynamicResource L_all_banner_title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-                                    <TextBlock Text="{DynamicResource L_all_banner_desc}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                </StackPanel>
-                                <Button x:Name="HowAddDeviceBtn"
-                                        Grid.Column="2"
-                                        Content="{DynamicResource L_all_banner_how}"
-                                        VerticalAlignment="Center"
-                                        Padding="12,5"
-                                        FontSize="12"
-                                        Margin="12,0,0,0"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Click="HowAddDeviceBtn_Click" />
-                                <Button x:Name="CloseDeviceBannerBtn"
-                                        Grid.Column="3"
-                                        Content="&#xE711;"
-                                        VerticalAlignment="Top"
-                                        Style="{StaticResource UuIconButtonStyle}"
-                                        FontSize="12"
-                                        Width="28" Height="26"
-                                        Margin="6,-2,-4,0"
-                                        Click="CloseDeviceBannerBtn_Click" />
-                            </Grid>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="{DynamicResource L_all_account_sync_hint}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                            </StackPanel>
                         </Border>
 
                         <Grid Margin="0,14,0,10">
@@ -781,11 +741,7 @@
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
                                        Width="390"
-                                       Margin="0,6,0,14" />
-                            <Button Content="{DynamicResource L_dev_add_first}"
-                                    HorizontalAlignment="Center"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                    Click="AddDeviceBtn_Click" />
+                                       Margin="0,6,0,0" />
                         </StackPanel>
 
                         <ScrollViewer x:Name="DevicesGridScroller" VerticalScrollBarVisibility="Auto">
@@ -969,12 +925,7 @@
                                    Foreground="{StaticResource TextSecondary}"
                                    TextAlignment="Center"
                                    TextWrapping="Wrap"
-                                   Margin="0,0,0,16" />
-                        <Button Content="{DynamicResource L_top_add_device}"
-                                HorizontalAlignment="Center"
-                                Padding="16,8"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Click="AddDeviceBtn_Click" />
+                                   Margin="0,0,0,0" />
                     </StackPanel>
 
                     <!-- Two-Column Workspace: Device Rail | Report Pane -->

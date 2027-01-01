@@ -108,14 +108,12 @@ public sealed class AppState : ObservableBase, IDisposable
             {
                 OnPropertyChanged(nameof(HeaderTitle));
                 OnPropertyChanged(nameof(HeaderSubtitle));
-                OnPropertyChanged(nameof(ShowAddDeviceButton));
             }
         }
     }
 
     public string HeaderTitle => _selectedTab.GetTitle();
     public string HeaderSubtitle => _selectedTab.GetSubtitle();
-    public bool ShowAddDeviceButton => _selectedTab is SidebarTab.RemoteHome or SidebarTab.DeviceList;
 
     private string? _selectedDeviceId;
     public string? SelectedDeviceId

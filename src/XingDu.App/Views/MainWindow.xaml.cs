@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _connectingTickTimer;
     private SoftwareUpdateDialog? _activeUpdateDialog;
     private bool _syncingUi;
+    private bool _isLoginDialogOpen;
     private bool _wanFormDirty;
     private string _selectedGroupFilter = FilterAll;
     private bool _isDrawerCollapsed;
@@ -49,7 +50,6 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, ActiveSessionQuickCardRefs> _activeSessionCards = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ManagedDeviceCardRefs> _managedDeviceCards = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ManagedDeviceCardRefs> _favoriteDeviceCards = new(StringComparer.Ordinal);
-    private bool _hideAddDeviceBanner;
     private bool _didInitialLanding;
     private string? _detailDeviceId;
     private string _detailCoverLoadedPath = "";
@@ -186,7 +186,7 @@ public partial class MainWindow : Window
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!IsClosed && !_state.IsAccountLoggedIn)
-                        ShowAccountLoginDialog();
+                        ShowAccountLoginDialog(requireLogin: true);
                 }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             }
         };
@@ -199,7 +199,12 @@ public partial class MainWindow : Window
         };
 
         L10n.LanguageChanged += OnLanguageChanged;
-        _state.PropertyChanged += (_, _) => Dispatcher.BeginInvoke(SyncAllFromState);
+        _state.PropertyChanged += (_, args) => Dispatcher.BeginInvoke(() =>
+        {
+            SyncAllFromState();
+            if (args.PropertyName == nameof(AppState.IsAccountLoggedIn) && !_state.IsAccountLoggedIn)
+                EnsureAccountLoginOrExit();
+        });
         _state.StateMutated += () => Dispatcher.BeginInvoke(SyncAllFromState);
         _state.DeviceBook.DevicesChanged += () => Dispatcher.BeginInvoke(SyncAllFromState);
         _state.PasswordPromptRequested += (dev, autoDesk) =>
@@ -364,8 +369,6 @@ public partial class MainWindow : Window
             ApplySettingsTabStyle(SettingsTabSecurityBtn, _state.SelectedTab == SidebarTab.SecurityPermissions);
             ApplySettingsTabStyle(SettingsTabKeyboardBtn, _state.SelectedTab == SidebarTab.SettingsKeyboard);
             ApplySettingsTabStyle(SettingsTabNetworkBtn, _state.SelectedTab == SidebarTab.NetworkLogs);
-
-            TopAddDeviceBtn.Visibility = _state.ShowAddDeviceButton ? Visibility.Visible : Visibility.Collapsed;
 
             // Update Devices Count Badge in Sidebar
             if (NavDevicesBtn.Template.FindName("DevicesCountPill", NavDevicesBtn) is Border countPill &&
@@ -1201,7 +1204,6 @@ public partial class MainWindow : Window
     {
         DeviceListLocalName.Text = _state.LocalDeviceName;
         DeviceGroupHeaderText.Text = L10n.F("all.computer_group", _state.VisibleDevices.Count + 1);
-        AddDeviceBanner.Visibility = _hideAddDeviceBanner ? Visibility.Collapsed : Visibility.Visible;
 
         // 1. Group Filter Pills
         var groups = new List<string> { FilterAll, FilterStarred, FilterConnected };
@@ -2312,17 +2314,6 @@ public partial class MainWindow : Window
     private void SettingsTabKeyboardBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.SettingsKeyboard;
     private void SettingsTabNetworkBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.NetworkLogs;
 
-    private void HowAddDeviceBtn_Click(object sender, RoutedEventArgs e)
-    {
-        try { Process.Start(new ProcessStartInfo(GithubRepoUrl + "#readme") { UseShellExecute = true }); } catch { }
-    }
-
-    private void CloseDeviceBannerBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _hideAddDeviceBanner = true;
-        AddDeviceBanner.Visibility = Visibility.Collapsed;
-    }
-
     private void DeviceListLocalRow_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         => _state.SelectedTab = SidebarTab.RemoteHome;
 
@@ -2643,13 +2634,34 @@ public partial class MainWindow : Window
 
     private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
 
-    private void ShowAccountLoginDialog()
+    private void EnsureAccountLoginOrExit()
     {
-        var dlg = new AccountDialog(_state) { Owner = this };
-        dlg.ShowDialog();
+        if (IsClosed || _isLoginDialogOpen) return;
+        ShowAccountLoginDialog(requireLogin: true);
     }
 
-    private void SidebarAccountBtn_Click(object sender, RoutedEventArgs e) => ShowAccountLoginDialog();
+    private void ShowAccountLoginDialog(bool requireLogin = false)
+    {
+        if (_isLoginDialogOpen) return;
+        _isLoginDialogOpen = true;
+        try
+        {
+            var dlg = new AccountDialog(_state) { Owner = this };
+            dlg.ShowDialog();
+        }
+        finally
+        {
+            _isLoginDialogOpen = false;
+        }
+        // 未登录账号无法使用软件：关闭登录窗口时若仍未登录则退出应用。
+        if (requireLogin && !_state.IsAccountLoggedIn && !IsClosed)
+        {
+            AllowTrueClose = true;
+            Close();
+        }
+    }
+
+    private void SidebarAccountBtn_Click(object sender, RoutedEventArgs e) => ShowAccountLoginDialog(requireLogin: true);
 
     private void NavRemoteBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.RemoteHome;
     private void NavDevicePinBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.DevicePassword;
@@ -2769,24 +2781,6 @@ public partial class MainWindow : Window
         // reauth 重新输入的新 PIN 成功后必须回写设备簿，避免旧密码失效后每次都要重输
         _state.RememberQuickConnectDevice = alwaysPersist || dlg.ResultSaveDevice;
         _state.ConnectFromQuickInput(autoOpenDesktop: true);
-    }
-
-    private void AddDeviceBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var dlg = new DeviceEditorDialog(null) { Owner = this };
-        if (dlg.ShowDialog() == true)
-        {
-            _state.DeviceBook.AddOrUpdateDevice(
-                alias: dlg.ResultAlias,
-                target: dlg.ResultTarget,
-                port: dlg.ResultPort,
-                savedPassword: dlg.ResultPassword,
-                groupTag: dlg.ResultGroup,
-                isFavorite: dlg.ResultFavorite,
-                notes: dlg.ResultNotes
-            );
-            _state.ProbeAllSavedDevicesNow();
-        }
     }
 
     private void OpenDevicePasswordPromptDialog(ManagedRemoteDevice dev, bool autoOpenDesktop)
