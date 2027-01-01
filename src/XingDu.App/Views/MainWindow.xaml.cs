@@ -287,9 +287,9 @@ public partial class MainWindow : Window
         _didInitialLanding = true;
         if (_state.SelectedTab == SidebarTab.RemoteHome
             && string.IsNullOrEmpty(_state.SelectedDeviceId)
-            && _state.DeviceBook.Devices.Count > 0)
+            && _state.VisibleDevices.Count > 0)
         {
-            var first = _state.DeviceBook.Devices
+            var first = _state.VisibleDevices
                 .OrderByDescending(d => _state.DeviceBook.GetPresence(d.Id).IsOnline())
                 .First();
             _state.SelectedDeviceId = first.Id;
@@ -371,7 +371,7 @@ public partial class MainWindow : Window
             if (NavDevicesBtn.Template.FindName("DevicesCountPill", NavDevicesBtn) is Border countPill &&
                 NavDevicesBtn.Template.FindName("DevicesCountText", NavDevicesBtn) is TextBlock countTxt)
             {
-                int total = _state.DeviceBook.Devices.Count;
+                int total = _state.VisibleDevices.Count;
                 if (total > 0)
                 {
                     countPill.Visibility = Visibility.Visible;
@@ -457,7 +457,7 @@ public partial class MainWindow : Window
             // Hero Card: Partner Connect
             if (!QuickTargetBox.IsKeyboardFocused && QuickTargetBox.Text != _state.QuickConnectTarget)
                 QuickTargetBox.Text = _state.QuickConnectTarget;
-            QuickBookPickerBtn.Visibility = _state.DeviceBook.Devices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            QuickBookPickerBtn.Visibility = _state.VisibleDevices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             bool anyConnecting = _state.QuickStatusSession?.IsConnecting == true || _state.ConnectedSessions.Any(s => s.IsConnecting);
             if (anyConnecting && !_connectingTickTimer.IsEnabled)
@@ -779,7 +779,8 @@ public partial class MainWindow : Window
 
     private void RebuildLanDiscoveryStrip()
     {
-        if (_state.DiscoveredPeers.Count == 0)
+        // 已登录账号时只展示当前账号的设备，不展示未归属该账号的局域网发现设备。
+        if (_state.IsAccountLoggedIn || _state.DiscoveredPeers.Count == 0)
         {
             if (_lastLanPeersSignature != "")
             {
@@ -1199,12 +1200,12 @@ public partial class MainWindow : Window
     private void RebuildDeviceBookPage()
     {
         DeviceListLocalName.Text = _state.LocalDeviceName;
-        DeviceGroupHeaderText.Text = L10n.F("all.computer_group", _state.DeviceBook.Devices.Count + 1);
+        DeviceGroupHeaderText.Text = L10n.F("all.computer_group", _state.VisibleDevices.Count + 1);
         AddDeviceBanner.Visibility = _hideAddDeviceBanner ? Visibility.Collapsed : Visibility.Visible;
 
         // 1. Group Filter Pills
         var groups = new List<string> { FilterAll, FilterStarred, FilterConnected };
-        var customGroups = _state.DeviceBook.Devices.Select(d => d.GroupTag)
+        var customGroups = _state.VisibleDevices.Select(d => d.GroupTag)
             .Concat(DeviceBookStore.DefaultGroups)
             .Where(g => !string.IsNullOrWhiteSpace(g))
             .Distinct(StringComparer.Ordinal);
@@ -1250,7 +1251,7 @@ public partial class MainWindow : Window
         string q = (DeviceSearchBox.Text ?? "").Trim().ToLowerInvariant();
         string qNoSpace = new string(q.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
-        var filtered = _state.DeviceBook.Devices.Where(dev =>
+        var filtered = _state.VisibleDevices.Where(dev =>
         {
             bool matchesGroup = _selectedGroupFilter switch
             {
@@ -1280,7 +1281,7 @@ public partial class MainWindow : Window
             }
             EmptyDevicesPlaceholder.Visibility = Visibility.Visible;
             DevicesGridScroller.Visibility = Visibility.Collapsed;
-            EmptyDevicesTitle.Text = _state.DeviceBook.Devices.Count == 0 ? L10n.T("dev.empty_title") : L10n.T("dev.empty_nomatch");
+            EmptyDevicesTitle.Text = _state.VisibleDevices.Count == 0 ? L10n.T("dev.empty_title") : L10n.T("dev.empty_nomatch");
         }
         else
         {
@@ -1354,7 +1355,7 @@ public partial class MainWindow : Window
     }
 
     private ManagedRemoteDevice? CurrentDevice(string? id)
-        => string.IsNullOrEmpty(id) ? null : _state.DeviceBook.Devices.FirstOrDefault(d => d.Id == id);
+        => string.IsNullOrEmpty(id) ? null : _state.VisibleDevices.FirstOrDefault(d => d.Id == id);
 
     private void SelectDevice(string devId)
     {
@@ -1419,7 +1420,7 @@ public partial class MainWindow : Window
 
     private void RebuildSidebarDevices()
     {
-        var devices = _state.DeviceBook.Devices
+        var devices = _state.VisibleDevices
             .OrderByDescending(d => _state.GetSession(d.Id)?.IsConnected == true || _state.DeviceBook.GetPresence(d.Id).IsOnline())
             .ThenBy(d => d.Alias, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -1535,9 +1536,9 @@ public partial class MainWindow : Window
     private void RebuildDeviceDetailPage()
     {
         var dev = CurrentDevice(_state.SelectedDeviceId);
-        if (dev == null && _state.DeviceBook.Devices.Count > 0)
+        if (dev == null && _state.VisibleDevices.Count > 0)
         {
-            dev = _state.DeviceBook.Devices
+            dev = _state.VisibleDevices
                 .OrderByDescending(d => _state.GetSession(d.Id)?.IsConnected == true || _state.DeviceBook.GetPresence(d.Id).IsOnline())
                 .First();
             _state.SelectedDeviceId = dev.Id;
@@ -1801,7 +1802,7 @@ public partial class MainWindow : Window
 
     private void RebuildFavoritesPage()
     {
-        var favs = _state.DeviceBook.Devices.Where(d => d.IsFavorite)
+        var favs = _state.VisibleDevices.Where(d => d.IsFavorite)
             .OrderByDescending(d => _state.GetSession(d.Id)?.IsConnected == true || _state.DeviceBook.GetPresence(d.Id).IsOnline())
             .ThenBy(d => d.Alias, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -2702,7 +2703,7 @@ public partial class MainWindow : Window
     private void QuickBookPickerBtn_Click(object sender, RoutedEventArgs e)
     {
         var menu = CreateUiMenu();
-        foreach (var dev in _state.DeviceBook.Devices)
+        foreach (var dev in _state.VisibleDevices)
         {
             var mi = new MenuItem
             {
