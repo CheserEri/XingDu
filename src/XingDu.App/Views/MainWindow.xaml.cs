@@ -32,6 +32,9 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _connectingTickTimer;
     private SoftwareUpdateDialog? _activeUpdateDialog;
     private bool _syncingUi;
+    private int _deviceNameSaveGeneration;
+    private bool _suppressDeviceNameFeedbackClear;
+    private System.Windows.Threading.DispatcherTimer? _deviceNameFeedbackTimer;
     private bool _wanFormDirty;
     private string _selectedGroupFilter = FilterAll;
     private bool _isDrawerCollapsed;
@@ -2986,19 +2989,120 @@ public partial class MainWindow : Window
         _state.MinimizeToTrayOnClose = MinimizeToTrayCheck.IsChecked == true;
     }
 
-    private void DeviceNameBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    private enum DeviceNameFeedbackKind { Success, Warning, Error }
+
+    private void DeviceNameBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (e.Key != Key.Enter) return;
-        _state.SetLocalDeviceName(DeviceNameBox.Text);
-        DeviceNameBox.Text = _state.LocalDeviceName;
-        e.Handled = true;
+        if (_syncingUi || _suppressDeviceNameFeedbackClear) return;
+        HideDeviceNameFeedback();
     }
 
-    private void DeviceNameSaveBtn_Click(object sender, RoutedEventArgs e)
+    private async void DeviceNameBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        _state.SetLocalDeviceName(DeviceNameBox.Text);
-        DeviceNameBox.Text = _state.LocalDeviceName;
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await SaveDeviceNameAsync();
     }
+
+    private async void DeviceNameSaveBtn_Click(object sender, RoutedEventArgs e)
+    {
+        await SaveDeviceNameAsync();
+    }
+
+    private async Task SaveDeviceNameAsync()
+    {
+        if (_syncingUi) return;
+        int generation = ++_deviceNameSaveGeneration;
+        var outcome = _state.SaveLocalDeviceName(DeviceNameBox.Text);
+        _suppressDeviceNameFeedbackClear = true;
+        try
+        {
+            DeviceNameBox.Text = _state.LocalDeviceName;
+        }
+        finally
+        {
+            _suppressDeviceNameFeedbackClear = false;
+        }
+
+        if (!outcome.LocalOk)
+        {
+            string reason = string.IsNullOrWhiteSpace(outcome.LocalError)
+                ? L10n.T("settings.device_name_save_failed_reason")
+                : outcome.LocalError;
+            ShowDeviceNameFeedback(DeviceNameFeedbackKind.Error, L10n.F("settings.device_name_save_failed", reason));
+            return;
+        }
+
+        if (outcome.WasTruncated)
+            ShowDeviceNameFeedback(DeviceNameFeedbackKind.Warning, L10n.F("settings.device_name_save_truncated", outcome.EffectiveName));
+        else if (outcome.WasBlank)
+            ShowDeviceNameFeedback(DeviceNameFeedbackKind.Success, L10n.F("settings.device_name_save_blank", outcome.EffectiveName));
+        else
+            ShowDeviceNameFeedback(DeviceNameFeedbackKind.Success, L10n.F("settings.device_name_save_ok", outcome.EffectiveName));
+
+        if (outcome.CloudSyncTask == null) return;
+        bool cloudOk;
+        try
+        {
+            cloudOk = await outcome.CloudSyncTask;
+        }
+        catch
+        {
+            cloudOk = false;
+        }
+        if (IsClosed || generation != _deviceNameSaveGeneration) return;
+        if (!cloudOk)
+            ShowDeviceNameFeedback(DeviceNameFeedbackKind.Error, L10n.T("settings.device_name_cloud_sync_failed"));
+    }
+
+    private void ShowDeviceNameFeedback(DeviceNameFeedbackKind kind, string message)
+    {
+        if (_deviceNameFeedbackTimer == null)
+        {
+            _deviceNameFeedbackTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(3)
+            };
+            _deviceNameFeedbackTimer.Tick += (_, _) =>
+            {
+                _deviceNameFeedbackTimer?.Stop();
+                DeviceNameFeedbackBar.Visibility = Visibility.Collapsed;
+            };
+        }
+        _deviceNameFeedbackTimer.Stop();
+
+        string bgHex, borderHex, fgHex, glyph;
+        switch (kind)
+        {
+            case DeviceNameFeedbackKind.Success:
+                bgHex = "#EAF7EF"; borderHex = "#BFE3CC"; fgHex = "#1E7E45"; glyph = "\uE73E";
+                break;
+            case DeviceNameFeedbackKind.Warning:
+                bgHex = "#FFF6E5"; borderHex = "#F3D7A6"; fgHex = "#B26A00"; glyph = "\uE7BA";
+                break;
+            default:
+                bgHex = "#FDECEC"; borderHex = "#F3C1C1"; fgHex = "#C0392B"; glyph = "\uE783";
+                break;
+        }
+        DeviceNameFeedbackBar.Background = BrushFromHex(bgHex);
+        DeviceNameFeedbackBar.BorderBrush = BrushFromHex(borderHex);
+        DeviceNameFeedbackIcon.Foreground = BrushFromHex(fgHex);
+        DeviceNameFeedbackIcon.Text = glyph;
+        DeviceNameFeedbackText.Foreground = BrushFromHex(fgHex);
+        DeviceNameFeedbackText.Text = message;
+        DeviceNameFeedbackBar.Visibility = Visibility.Visible;
+        _deviceNameFeedbackTimer.Start();
+    }
+
+    private void HideDeviceNameFeedback()
+    {
+        _deviceNameFeedbackTimer?.Stop();
+        if (DeviceNameFeedbackBar != null)
+            DeviceNameFeedbackBar.Visibility = Visibility.Collapsed;
+    }
+
+    private static SolidColorBrush BrushFromHex(string hex)
+        => new((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
 
     private void WanFormField_Changed(object sender, TextChangedEventArgs e)
     {
