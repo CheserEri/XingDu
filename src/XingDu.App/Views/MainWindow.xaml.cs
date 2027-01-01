@@ -395,18 +395,6 @@ public partial class MainWindow : Window
             TailService.Visibility = _state.Tailscale.Mode == TailMode.Plugin && _state.IsServiceModeActive
                 ? Visibility.Visible : Visibility.Collapsed;
 
-            // Sidebar Status Card
-            SidebarHostDot.Fill = _state.IsHostRunning
-                ? (SolidColorBrush)FindResource("OnlineGreen")
-                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
-            SidebarHostLabel.Text = _state.IsHostRunning ? L10n.T("sidebar.host_on") : L10n.T("sidebar.host_off");
-
-            SidebarClientDot.Fill = _state.ConnectedHostCount > 0
-                ? (SolidColorBrush)FindResource("AccentBrush")
-                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
-            SidebarClientSummary.Text = _state.SidebarSummaryText;
-            SidebarDisconnectAllBtn.Visibility = _state.ConnectedHostCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-
             // Sidebar Account Entry
             SidebarAccountLabel.Text = _state.IsAccountLoggedIn
                 ? _state.AccountUsername
