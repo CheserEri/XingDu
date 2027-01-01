@@ -116,14 +116,12 @@ public sealed class AppState : ObservableBase, IDisposable
             {
                 OnPropertyChanged(nameof(HeaderTitle));
                 OnPropertyChanged(nameof(HeaderSubtitle));
-                OnPropertyChanged(nameof(ShowAddDeviceButton));
             }
         }
     }
 
     public string HeaderTitle => _selectedTab.GetTitle();
     public string HeaderSubtitle => _selectedTab.GetSubtitle();
-    public bool ShowAddDeviceButton => _selectedTab is SidebarTab.RemoteHome or SidebarTab.DeviceList;
 
     private string? _selectedDeviceId;
     public string? SelectedDeviceId
@@ -938,8 +936,13 @@ public sealed class AppState : ObservableBase, IDisposable
         }
     }
 
+    /// <summary>界面展示设备范围：已登录账号时只允许显示当前账号的设备，未登录时显示本地设备簿。</summary>
+    public IReadOnlyList<ManagedRemoteDevice> VisibleDevices => IsAccountLoggedIn
+        ? DeviceBook.Devices.Where(d => d.IsAccountDevice).ToList()
+        : DeviceBook.Devices.ToList();
+
     public int ConnectedHostCount => _sessions.Values.Count(s => s.IsConnected);
-    public int OnlineDeviceCount => DeviceBook.Devices.Count(d =>
+    public int OnlineDeviceCount => VisibleDevices.Count(d =>
         DeviceBook.GetPresence(d.Id).IsOnline() ||
         (_sessions.TryGetValue(d.Id, out var s) && s.IsConnected));
     public int TotalOpenRemoteWindows => _sessions.Values.Sum(s => s.OpenWindowCount);
@@ -1693,7 +1696,7 @@ public sealed class AppState : ObservableBase, IDisposable
                 ? peer.EndpointId.Trim()
                 : peer.PreferredIp;
         QuickConnectTarget = target;
-        var matched = DeviceBook.Devices.FirstOrDefault(d =>
+        var matched = VisibleDevices.FirstOrDefault(d =>
             d.RemoteDeviceId == peer.DeviceId || d.Target == target || d.Target == peer.PreferredIp);
         if (matched != null)
         {
@@ -2112,7 +2115,7 @@ public sealed class AppState : ObservableBase, IDisposable
     {
         // 账号设备不参与 LAN/直连探活：其在线状态由账号 sync 的 online/hostRunning 统一维护，
         // 否则跨网或局域网探测无响应会把在线设备误置灰（保存/重命名后尤为明显）。
-        var queries = DeviceBook.Devices.Where(d => !d.IsAccountDevice).Select(d =>
+        var queries = VisibleDevices.Where(d => !d.IsAccountDevice).Select(d =>
         {
             var matchedTrusted = TrustedPeers.FirstOrDefault(tp =>
                 (!string.IsNullOrEmpty(d.RemoteDeviceId) && tp.DeviceId == d.RemoteDeviceId) ||
@@ -3503,7 +3506,7 @@ public sealed class AppState : ObservableBase, IDisposable
 
     public List<ManagedRemoteDevice> GetSortedDiagnosticDevices()
     {
-        return DeviceBook.Devices
+        return VisibleDevices
             .OrderByDescending(d => GetSession(d.Id)?.IsConnected == true)
             .ThenByDescending(d => DeviceBook.GetPresence(d.Id).IsOnline())
             .ThenByDescending(d => d.IsFavorite)
@@ -3514,7 +3517,7 @@ public sealed class AppState : ObservableBase, IDisposable
     public ManagedRemoteDevice? SelectedDiagnosticDevice =>
         string.IsNullOrEmpty(DiagSelectedDeviceId)
             ? null
-            : DeviceBook.Devices.FirstOrDefault(d => d.Id == DiagSelectedDeviceId);
+            : VisibleDevices.FirstOrDefault(d => d.Id == DiagSelectedDeviceId);
 
     public bool IsDeviceTrusted(ManagedRemoteDevice device)
     {
