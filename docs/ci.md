@@ -1,7 +1,8 @@
 # CI 构建流水线（T0.3）
 
 工作流文件：[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-运行环境：`windows-latest`（GitHub Actions 托管 Windows Runner），.NET 8 SDK。
+运行环境：`windows-latest`（GitHub Actions 托管 Windows Runner），.NET 8 SDK 固定为 **8.0.425**（根目录 `global.json` 以 `rollForward: disable` 锁定，工作流 `setup-dotnet` 安装同版本）。
+分析器规则集随 SDK 版本变化，升级 SDK 时必须同步在本机重新生成基线：`powershell -ExecutionPolicy Bypass -File scripts\csharp-quality.ps1 -UpdateBaseline`，并同步更新 `global.json` 与工作流中的版本号。
 
 ## 触发与流程
 
