@@ -30,6 +30,8 @@ public partial class MainWindow : Window
     private SoftwareUpdateDialog? _activeUpdateDialog;
     private bool _syncingUi;
     private bool _isLoginDialogOpen;
+    private bool _detailHeroHoverActive;
+    private bool _detailHeroHasConnectedBlur;
     private int _deviceNameSaveGeneration;
     private bool _suppressDeviceNameFeedbackClear;
     private System.Windows.Threading.DispatcherTimer? _deviceNameFeedbackTimer;
@@ -1594,7 +1596,7 @@ public partial class MainWindow : Window
         DetailEnterDesktopBtn.Visibility = isConn ? Visibility.Collapsed : Visibility.Visible;
         var heroClickable = !isConn && !isConnecting;
         DetailHero.Cursor = heroClickable ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
-        if (!heroClickable) ResetDetailHeroFocus();
+        if (!heroClickable && _detailHeroHoverActive) ResetDetailHeroFocus();
         DetailHeroNameStack.Visibility = isConn ? Visibility.Collapsed : Visibility.Visible;
         DetailConnectedText.Text = sess?.IsViewOnly == true
             ? L10n.T("detail.connected_view_only")
@@ -1607,11 +1609,15 @@ public partial class MainWindow : Window
             DetailHeroShade.Visibility = Visibility.Collapsed;
             DetailHeroGlyph.Visibility = Visibility.Collapsed;
             if (DetailHeroWallpaper.Source != null)
+            {
                 DetailHeroWallpaper.Effect = new BlurEffect { Radius = 16 };
+                _detailHeroHasConnectedBlur = true;
+            }
         }
-        else
+        else if (_detailHeroHasConnectedBlur)
         {
             DetailHeroWallpaper.Effect = null;
+            _detailHeroHasConnectedBlur = false;
         }
 
         RebuildDetailQuickApps(dev, sess);
@@ -2201,6 +2207,7 @@ public partial class MainWindow : Window
 
     private void AnimateDetailHeroFocus(bool focused)
     {
+        _detailHeroHoverActive = focused;
         var blur = EnsureDetailHeroBlur();
         var scale = EnsureDetailHeroScale();
         var duration = TimeSpan.FromMilliseconds(focused ? 110 : 140);
@@ -2216,6 +2223,8 @@ public partial class MainWindow : Window
 
     private void ResetDetailHeroFocus()
     {
+        _detailHeroHoverActive = false;
+        _detailHeroHasConnectedBlur = false;
         var blur = EnsureDetailHeroBlur();
         var scale = EnsureDetailHeroScale();
         blur.BeginAnimation(BlurEffect.RadiusProperty, null);
