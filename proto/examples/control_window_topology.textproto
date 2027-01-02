@@ -1,0 +1,23 @@
+# 控制消息示例：窗口拓扑
+window_topology {
+  windows {
+    window_id: 2147483392
+    parent_window_id: 0
+    kind: WINDOW_KIND_MAIN
+    rel_x: 0
+    rel_y: 0
+    width: 1920
+    height: 1080
+    title: "Desktop"
+  }
+  windows {
+    window_id: 657000
+    parent_window_id: 2147483392
+    kind: WINDOW_KIND_POPUP
+    rel_x: 120
+    rel_y: 80
+    width: 640
+    height: 400
+    title: "Notepad"
+  }
+}

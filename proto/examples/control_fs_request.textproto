@@ -1,0 +1,14 @@
+# 控制消息示例：文件列表请求（控制面）
+header {
+  correlation_id: 42
+  sent_at_unix_us: 1735800001000000
+  sender_device_id: "client-device-id-placeholder"
+}
+fs_request {
+  request_id: 7
+  list {
+    path: "C:\\Users\\Public"
+    offset: 0
+    limit: 200
+  }
+}

@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+package xingdu.protocol.v2;
+
+option csharp_namespace = "XingDu.Protocol.V2";
+
+// 公共合同：协议版本、能力协商、错误码体系。
+// 演进规则：字段号只增不改不删、不复用；已废弃字段/枚举以 reserved 封存。详见 docs/protocol-v2-evolution.md。
+
+message ProtocolVersion {
+  uint32 major = 1; // 不兼容变更递增；主版本不同不可互通
+  uint32 minor = 2; // 向后兼容的新增能力递增
+}
+
+// 能力协商条目。id 为稳定的点分小写字符串（见文档能力注册表）；version 从 1 开始，只做向后兼容增量。
+message Capability {
+  string id = 1;
+  uint32 version = 2;
+  reserved 3 to 15;
+}
+
+message ClientInfo {
+  string platform = 1;    // windows/macos/linux/android/ios
+  string app_version = 2; // SemVer，如 "0.14.6"
+  string device_id = 3;
+  string device_name = 4;
+  string locale = 5;
+  reserved 6 to 15;
+}
+
+message PeerInfo {
+  string device_id = 1;
+  string device_name = 2;
+  string device_code = 3;
+  string endpoint_id = 4;
+  string os = 5;
+  string app = 6;
+  string app_version = 7;
+  reserved 8 to 15;
+}
+
+message ErrorArg {
+  string key = 1;
+  string value = 2;
+  reserved 3 to 7;
+}
+
+// 统一错误码体系：数值分段稳定，只增不改不删；同一数值永不复用。
+// 1xxx 协议/版本/能力；2xxx 认证；3xxx 信令；4xxx 传输；5xxx 会话控制；6xxx 文件/终端；9xxx 内部。
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0; // 禁止作为成功码；未知错误统一兜底
+  ERROR_CODE_OK = 1;          // 仅在需要显式成功码的通用响应中可用
+
+  // ---- 1xxx 协议 / 版本 / 能力 ----
+  ERROR_CODE_PROTOCOL_MALFORMED = 1000;
+  ERROR_CODE_PROTOCOL_VERSION_UNSUPPORTED = 1001;
+  ERROR_CODE_CAPABILITY_REQUIRED_UNSUPPORTED = 1002;
+  ERROR_CODE_MESSAGE_UNSUPPORTED = 1003;
+  ERROR_CODE_MESSAGE_TOO_LARGE = 1004;
+  ERROR_CODE_FRAME_INVALID = 1005;
+  ERROR_CODE_HANDSHAKE_TIMEOUT = 1006;
+
+  // ---- 2xxx 认证 / 账号会话 ----
+  ERROR_CODE_AUTH_REQUIRED = 2000;
+  ERROR_CODE_AUTH_FAILED = 2001;
+  ERROR_CODE_AUTH_PIN_INVALID = 2002;
+  ERROR_CODE_AUTH_SIGNATURE_INVALID = 2003;
+  ERROR_CODE_AUTH_CERT_MISMATCH = 2004;
+  ERROR_CODE_AUTH_DEVICE_REMOVED = 2005;
+  ERROR_CODE_AUTH_RATE_LIMITED = 2006;
+  ERROR_CODE_AUTH_TOKEN_EXPIRED = 2007;
+  ERROR_CODE_AUTH_TOKEN_INVALID = 2008;
+
+  // ---- 3xxx 信令 / 票据 ----
+  ERROR_CODE_SIGNALING_PROTOCOL_ERROR = 3000;
+  ERROR_CODE_SIGNALING_UNAUTHORIZED = 3001;
+  ERROR_CODE_SIGNALING_ROLE_INVALID = 3002;
+  ERROR_CODE_SIGNALING_DEVICE_NOT_FOUND = 3003;
+  ERROR_CODE_SIGNALING_HOST_NOT_FOUND = 3004;
+  ERROR_CODE_SIGNALING_ROOM_BUSY = 3005;
+  ERROR_CODE_SIGNALING_TICKET_INVALID = 3006;
+  ERROR_CODE_SIGNALING_TICKET_EXPIRED = 3007;
+  ERROR_CODE_SIGNALING_LEGACY_TOKEN_DISABLED = 3008;
+  ERROR_CODE_SIGNALING_RATE_LIMITED = 3009;
+
+  // ---- 4xxx 传输 ----
+  ERROR_CODE_TRANSPORT_TIMEOUT = 4000;
+  ERROR_CODE_TRANSPORT_REFUSED = 4001;
+  ERROR_CODE_TRANSPORT_TLS_FAILED = 4002;
+  ERROR_CODE_TRANSPORT_RELAY_UNAVAILABLE = 4003;
+  ERROR_CODE_TRANSPORT_PUNCH_FAILED = 4004;
+  ERROR_CODE_TRANSPORT_IO = 4005;
+
+  // ---- 5xxx 会话控制 ----
+  ERROR_CODE_CONTROL_UNSUPPORTED = 5000;
+  ERROR_CODE_CONTROL_INVALID_ARGUMENT = 5001;
+  ERROR_CODE_WINDOW_NOT_FOUND = 5002;
+  ERROR_CODE_APP_NOT_FOUND = 5003;
+  ERROR_CODE_PERMISSION_DENIED = 5004;
+  ERROR_CODE_CONTROL_BACKPRESSURE = 5005;
+  ERROR_CODE_SESSION_CLOSED = 5006;
+  ERROR_CODE_PERMISSION_REQUIRED = 5007;
+
+  // ---- 6xxx 文件 / 终端 ----
+  ERROR_CODE_FILE_NOT_FOUND = 6000;
+  ERROR_CODE_FILE_ACCESS_DENIED = 6001;
+  ERROR_CODE_FILE_ALREADY_EXISTS = 6002;
+  ERROR_CODE_FILE_TOO_LARGE = 6003;
+  ERROR_CODE_FILE_TRANSFER_CANCELLED = 6004;
+  ERROR_CODE_FILE_TRANSFER_FAILED = 6005;
+  ERROR_CODE_FILE_DISABLED = 6006;
+  ERROR_CODE_FILE_PATH_INVALID = 6007;
+  ERROR_CODE_FILE_BUSY = 6008;
+  ERROR_CODE_TERMINAL_DISABLED = 6200;
+  ERROR_CODE_TERMINAL_SESSION_NOT_FOUND = 6201;
+
+  // ---- 9xxx 内部 ----
+  ERROR_CODE_INTERNAL = 9000;
+  ERROR_CODE_UNIMPLEMENTED = 9001;
+  ERROR_CODE_UNAVAILABLE = 9002;
+  ERROR_CODE_CANCELLED = 9003;
+}
+
+// 结构化错误载荷。跨端不依赖服务端本地化文案：客户端按 code / message_key 回退。
+message Error {
+  ErrorCode code = 1;
+  string message_key = 2;      // L10n key；缺省时客户端按 ErrorCode 兜底
+  repeated ErrorArg args = 3;
+  bool retryable = 4;
+  uint32 retry_after_ms = 5;   // 仅 retryable=true 时有意义
+  string detail = 6;           // 诊断信息；禁止包含令牌、PIN、票据等敏感值
+  reserved 7 to 15;
+}

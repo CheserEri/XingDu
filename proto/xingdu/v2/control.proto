@@ -1,0 +1,597 @@
+syntax = "proto3";
+
+package xingdu.protocol.v2;
+
+option csharp_namespace = "XingDu.Protocol.V2";
+
+import "xingdu/v2/common.proto";
+
+// 会话控制合同：窗口/应用、输入、剪贴板、通知、流控、文件与终端控制面。
+// 不包含视频/音频帧格式（由媒体管线定义），也不定义底层传输与分帧。
+// 字段号只增不改不删；历史空洞与废弃编号用 reserved 封存，禁止复用。
+
+message ControlHeader {
+  uint64 correlation_id = 1;     // 请求/响应关联 ID；0 表示单向事件/无关联
+  uint64 sent_at_unix_us = 2;    // 发送时间（Unix 微秒），用于观测/排序，不做强同步
+  string sender_device_id = 3;   // 可选：发送方 device_id
+  reserved 4 to 15;
+}
+
+message ControlEnvelope {
+  ControlHeader header = 1;
+  reserved 2 to 9;
+
+  oneof body {
+    // ---- 10..19 链路与流控 ----
+    LinkQuality link_quality = 10;
+    RelayBudget relay_budget = 11;
+    CongestionHint congestion_hint = 12;
+    StreamQuality stream_quality = 13;
+    AudioControl audio_control = 14;
+
+    // ---- 20..29 窗口 / 应用 / 视口 ----
+    WindowTopology window_topology = 20;
+    ListAppsRequest list_apps_req = 21;
+    ListAppsResponse list_apps_resp = 22;
+    StartSession start_session = 23;
+    StopSession stop_session = 24;
+    ResizeWindow resize_window = 25;
+    RequestKeyframe request_keyframe = 26;
+    CursorUpdate cursor = 27;
+    AppAction app_action = 28;
+    MobileViewport mobile_viewport = 29;
+
+    // ---- 30..39 输入 ----
+    MouseEvent mouse = 30;
+    ScrollEvent scroll = 31;
+    KeyEvent key = 32;
+    TextCommit text_commit = 33;
+
+    // ---- 40..49 剪贴板 ----
+    ClipboardSync clipboard_sync = 40;
+
+    // ---- 50..59 通知 / 角标 ----
+    Notification notification = 50;
+    BadgeUpdate badge_update = 51;
+
+    // ---- 60..69 被控端息屏 / 电源显示状态 ----
+    HostScreenPowerState host_screen_power_state = 60;
+    HostScreenPowerRequest host_screen_power_req = 61;
+
+    // ---- 70..79 文件 / 拖拽控制面 ----
+    FileDrop file_drop = 70;
+    FileTransferProgress file_transfer_progress = 71;
+    FsRequest fs_request = 72;
+    FsResponse fs_response = 73;
+    FsTransferProgress fs_transfer_progress = 74;
+
+    // ---- 80..89 远程终端控制面 ----
+    TermOpenRequest term_open_req = 80;
+    TermOpenResponse term_open_resp = 81;
+    TermData term_data = 82;
+    TermResize term_resize = 83;
+    TermClose term_close = 84;
+    TermExit term_exit = 85;
+
+    // ---- 90 通用错误 ----
+    Error error = 90;
+  }
+  reserved 91 to 99;
+}
+
+// 整桌面固定 window_id（沿用 v1 约定，v2 统一为 uint64）；普通窗口为平台窗口 ID。
+// FULL_DESKTOP_WINDOW_ID = 0x7FFF_FF00 = 2147483392
+
+enum RouteMode {
+  ROUTE_MODE_UNSPECIFIED = 0;
+  ROUTE_MODE_LAN = 1;         // 局域网直连
+  ROUTE_MODE_WAN_DIRECT = 2;  // 跨网直连（UDP 打洞/TCP 直连）
+  ROUTE_MODE_WAN_RELAY = 3;   // 服务器中继
+  ROUTE_MODE_TAILSCALE = 4;   // Tailscale 覆盖网
+  ROUTE_MODE_IROH = 5;        // 预留：iroh 传输
+  ROUTE_MODE_TAILSCALE_PENDING = 6; // 对应 v1 链路标签 tailscale_pending（待确认）
+}
+
+enum TransportKind {
+  TRANSPORT_KIND_UNSPECIFIED = 0;
+  TRANSPORT_KIND_TCP = 1;
+  TRANSPORT_KIND_UDP = 2;
+  TRANSPORT_KIND_RELAY = 3;
+}
+
+message LinkQuality {
+  RouteMode mode = 1;
+  TransportKind transport = 2;
+  uint32 rtt_ms = 3;
+  string peer_os = 4;
+  string remote_addr = 5; // 对端地址（诊断/日志用，可为空）
+  reserved 6 to 15;
+}
+
+message RelayBudget {
+  uint32 max_long_edge = 1;
+  uint32 max_fps = 2;
+  uint32 max_bitrate_kbps = 3;
+  reserved 4 to 15;
+}
+
+message CongestionHint {
+  uint64 window_id = 1;
+  reserved 2 to 7;
+}
+
+message StreamQuality {
+  uint32 quality_mode = 1; // 沿用 v1 模式码：0=默认/自适应，5=锁定，99=局域网无限制；其余 1..4 保留
+  uint32 max_long_edge = 2;
+  uint32 max_fps = 3;
+  uint32 max_bitrate_kbps = 4;
+  bool prefer_hevc = 5;
+  bool hevc_unsupported = 6;
+  reserved 7 to 15;
+}
+
+message AudioControl {
+  bool audio_enabled = 1;
+  optional bool mute_host = 2; // presence 表示是否覆盖宿主默认静音策略
+  reserved 3 to 7;
+}
+
+enum CursorKind {
+  CURSOR_KIND_UNSPECIFIED = 0;
+  CURSOR_KIND_ARROW = 1;
+  CURSOR_KIND_IBEAM = 2;
+  CURSOR_KIND_POINTING_HAND = 3;
+  CURSOR_KIND_RESIZE_LR = 4;
+  CURSOR_KIND_RESIZE_UD = 5;
+  CURSOR_KIND_OPEN_HAND = 6;
+  CURSOR_KIND_CROSSHAIR = 7;
+}
+
+message CursorUpdate {
+  CursorKind kind = 1;
+  float hotspot_x = 2; // 保留 v1 字段语义：光标热点
+  float hotspot_y = 3;
+  reserved 4 to 7;
+}
+
+enum WindowKind {
+  WINDOW_KIND_UNSPECIFIED = 0;
+  WINDOW_KIND_MAIN = 1;
+  WINDOW_KIND_POPUP = 2;
+  WINDOW_KIND_MENU_FLOATING = 3;
+}
+
+message WindowTopologyItem {
+  uint64 window_id = 1;
+  uint64 parent_window_id = 2;
+  WindowKind kind = 3;
+  float rel_x = 4;
+  float rel_y = 5;
+  float width = 6;
+  float height = 7;
+  string title = 8;
+  bytes icon_png = 9; // PNG 原始字节；空表示无图标（替代 v1 base64）
+  reserved 10 to 19;
+}
+
+message WindowTopology {
+  repeated WindowTopologyItem windows = 1;
+  reserved 2 to 7;
+}
+
+message RemoteAppWindowBrief {
+  uint64 window_id = 1;
+  string title = 2;
+  bool is_minimized = 3;
+  bool is_fullscreen = 4;
+  string location_hint = 5;
+  reserved 6 to 15;
+}
+
+message RemoteAppSummary {
+  string bundle_id = 1;
+  string name = 2;
+  uint32 pid = 3;
+  uint32 window_count = 4;
+  bytes icon_png = 5;
+  bool is_installed_only = 6;
+  uint32 mru_rank = 7;
+  repeated RemoteAppWindowBrief windows = 8;
+  string english_name = 9;
+  bool cannot_quit = 10;
+  int32 zoom_steps = 11;
+  bool is_zoomable = 12;
+  reserved 13 to 23;
+}
+
+message ListAppsRequest {
+  bool include_installed = 1;
+  reserved 2 to 7;
+}
+
+message ListAppsResponse {
+  repeated RemoteAppSummary apps = 1;
+  reserved 2 to 7;
+}
+
+message StartSession {
+  string bundle_id = 1;
+  uint64 window_id = 2; // 0 表示按应用打开；非 0 聚焦指定窗口
+  reserved 3 to 7;
+}
+
+message StopSession {
+  uint64 window_id = 1;
+  reserved 2 to 7;
+}
+
+message ResizeWindow {
+  uint64 window_id = 1;
+  float width = 2;
+  float height = 3;
+  reserved 4 to 7;
+}
+
+message RequestKeyframe {
+  uint64 window_id = 1;
+  reserved 2 to 7;
+}
+
+enum AppActionType {
+  APP_ACTION_UNSPECIFIED = 0;
+  APP_ACTION_LAUNCH_OR_ACTIVATE = 1;
+  APP_ACTION_NEW_WINDOW = 2;
+  APP_ACTION_CLOSE_WINDOW = 3;
+  APP_ACTION_QUIT_APP = 4;
+  APP_ACTION_FORCE_QUIT_APP = 5;
+}
+
+message AppAction {
+  AppActionType action = 1;
+  string bundle_id = 2;
+  uint32 pid = 3;
+  uint64 window_id = 4;
+  reserved 5 to 11;
+}
+
+enum DeviceKind {
+  DEVICE_KIND_UNSPECIFIED = 0;
+  DEVICE_KIND_PHONE = 1;
+  DEVICE_KIND_TABLET = 2;
+}
+
+message MobileViewport {
+  bool enabled = 1;
+  float canvas_width_pt = 2;
+  float canvas_height_pt = 3;
+  float device_pixel_ratio = 4;
+  uint32 preferred_base_width = 5;
+  DeviceKind device_kind = 6;
+  uint64 target_window_id = 7;
+  int32 font_zoom_delta = 8;
+  optional int32 default_zoom_steps = 9; // presence = 覆盖默认缩放
+  uint32 height_overflow_policy = 10;
+  bool defer_restore_until_disconnect = 11;
+  optional uint32 disconnect_grace_secs = 12; // presence = 覆盖断线宽限
+  bool force_restore_all = 13;
+  reserved 14 to 23;
+}
+
+// ---- 输入 ----
+
+enum MouseEventType {
+  MOUSE_EVENT_UNSPECIFIED = 0;
+  MOUSE_EVENT_MOVE = 1;
+  MOUSE_EVENT_DOWN = 2;
+  MOUSE_EVENT_UP = 3;
+  MOUSE_EVENT_DRAG = 4;
+  MOUSE_EVENT_EXIT = 5;
+}
+
+enum MouseButton {
+  MOUSE_BUTTON_UNSPECIFIED = 0;
+  MOUSE_BUTTON_LEFT = 1;
+  MOUSE_BUTTON_RIGHT = 2;
+  MOUSE_BUTTON_MIDDLE = 3;
+}
+
+message MouseEvent {
+  uint64 window_id = 1;
+  float x = 2;                    // 窗口/桌面逻辑坐标（与 v1 相同语义）
+  float y = 3;
+  MouseEventType event_type = 4;
+  MouseButton button = 5;
+  uint32 click_count = 6;
+  uint32 modifiers = 7;           // 修饰键位掩码（键表由输入规范定义）
+  reserved 8 to 15;
+}
+
+message ScrollEvent {
+  uint64 window_id = 1;
+  float x = 2;
+  float y = 3;
+  float delta_x = 4;
+  float delta_y = 5;
+  bool is_continuous = 6;
+  uint32 modifiers = 7;
+  uint32 scroll_phase = 8;
+  uint32 momentum_phase = 9;
+  reserved 10 to 15;
+}
+
+message KeyEvent {
+  uint64 window_id = 1;
+  uint32 key_code = 2;            // 平台无关键码（沿用 v1 CGKeyCode 词表，映射由输入适配层负责）
+  bool is_down = 3;
+  bool is_repeat = 4;
+  uint32 modifiers = 5;
+  reserved 6 to 15;
+}
+
+message TextCommit {
+  uint64 window_id = 1;
+  string text = 2;
+  reserved 3 to 7;
+}
+
+// ---- 剪贴板 ----
+
+message ClipboardText {
+  string text = 1;
+  reserved 2 to 7;
+}
+
+message ClipboardImage {
+  string mime_type = 1; // 如 image/png、image/jpeg
+  bytes image_data = 2;
+  reserved 3 to 7;
+}
+
+message ClipboardSync {
+  string content_hash = 1; // 文本 SHA256("text:"+utf8)；图片 SHA256("image:"+bytes)
+  oneof content {
+    ClipboardText text = 2;
+    ClipboardImage image = 3;
+  }
+  // 保留给后续文件剪贴板内容类型；不得复用 4..9
+  reserved 4 to 9;
+}
+
+// ---- 通知 / 角标 ----
+
+message Notification {
+  string app_bundle_id = 1;
+  string title = 2;
+  string subtitle = 3;
+  string body = 4;
+  reserved 5 to 11;
+}
+
+message BadgeUpdate {
+  string app_bundle_id = 1;
+  string badge_text = 2;
+  reserved 3 to 7;
+}
+
+// ---- 被控端屏幕/息屏状态 ----
+
+message HostScreenPowerState {
+  bool supported = 1;
+  bool allowed_by_host = 2;
+  bool physical_lan = 3;
+  bool screen_off_active = 4;
+  string status_hint = 5;
+  reserved 6 to 11;
+}
+
+message HostScreenPowerRequest {
+  bool screen_off = 1;
+  reserved 2 to 7;
+}
+
+// ---- 文件 / 拖拽（控制面；文件块数据面由文件传输管线另行定义） ----
+
+enum FileTransferContext {
+  FILE_TRANSFER_CONTEXT_UNSPECIFIED = 0;
+  FILE_TRANSFER_CONTEXT_WINDOW = 1;
+  FILE_TRANSFER_CONTEXT_CLIPBOARD = 2;
+  FILE_TRANSFER_CONTEXT_DRAG_OUT = 3; // 对应 v1 window_id=0xFFFFFFFE 拖出语义
+}
+
+enum FileTransferState {
+  FILE_TRANSFER_STATE_UNSPECIFIED = 0;
+  FILE_TRANSFER_STATE_STARTED = 1;
+  FILE_TRANSFER_STATE_PROGRESS = 2;
+  FILE_TRANSFER_STATE_FAILED = 3;
+  FILE_TRANSFER_STATE_COMPLETED = 4;
+}
+
+enum FileDirection {
+  FILE_DIRECTION_UNSPECIFIED = 0;
+  FILE_DIRECTION_UPLOAD = 1;
+  FILE_DIRECTION_DOWNLOAD = 2;
+}
+
+message FileDrop {
+  FileTransferContext context = 1;
+  uint64 window_id = 2; // context=WINDOW/DRAG_OUT 时的窗口 ID
+  string local_path = 3;
+  string blob_id = 4;
+  uint64 total_bytes = 5;
+  reserved 6 to 11;
+}
+
+message FileTransferProgress {
+  FileTransferContext context = 1;
+  uint64 window_id = 2;
+  string blob_id = 3;
+  string filename = 4;
+  uint64 received_bytes = 5;
+  uint64 total_bytes = 6;
+  FileTransferState state = 7;
+  string error_message_key = 8;
+  reserved 9 to 15;
+}
+
+message FsEntry {
+  string name = 1;
+  bool is_dir = 2;
+  uint64 size = 3;
+  int64 mtime_ms = 4;
+  bool hidden = 5;
+  reserved 6 to 11;
+}
+
+message FsListRequest {
+  string path = 1;
+  uint32 offset = 2;
+  uint32 limit = 3; // 0=服务端默认上限
+  reserved 4 to 9;
+}
+
+message FsDownloadRequest {
+  string path = 1;
+  uint64 offset = 2;
+  reserved 3 to 9;
+}
+
+message FsUploadBeginRequest {
+  string path = 1;
+  uint64 size = 2;
+  bool overwrite = 3;
+  reserved 4 to 9;
+}
+
+message FsMkdirRequest {
+  string path = 1;
+  reserved 2 to 7;
+}
+
+message FsRenameRequest {
+  string path = 1;
+  string new_path = 2;
+  reserved 3 to 7;
+}
+
+message FsDeleteRequest {
+  string path = 1;
+  bool recursive = 2;
+  reserved 3 to 7;
+}
+
+message FsCancelRequest {
+  uint64 request_id = 1; // 0 表示取消当前/按 transfer_id 处理
+  string transfer_id = 2;
+  reserved 3 to 7;
+}
+
+message FsRequest {
+  uint64 request_id = 1;
+  oneof operation {
+    FsListRequest list = 10;
+    FsDownloadRequest download = 11;
+    FsUploadBeginRequest upload_begin = 12;
+    FsMkdirRequest mkdir = 13;
+    FsRenameRequest rename = 14;
+    FsDeleteRequest delete = 15;
+    FsCancelRequest cancel = 16;
+  }
+  reserved 2 to 9, 17 to 29;
+}
+
+message FsListResult {
+  string path = 1;
+  repeated FsEntry entries = 2;
+  bool truncated = 3;
+  reserved 4 to 9;
+}
+
+message FsOperationResult {
+  string path = 1;
+  string result_kind = 2;
+  bytes result_json = 3; // 可选扩展结果（JSON）；常规操作留空
+  reserved 4 to 9;
+}
+
+message FsTransferAccepted {
+  string transfer_id = 1;
+  uint64 max_chunk_bytes = 2;
+  reserved 3 to 7;
+}
+
+message FsResponse {
+  uint64 request_id = 1;
+  oneof outcome {
+    FsListResult list = 10;
+    FsOperationResult operation = 11;
+    FsTransferAccepted transfer_accepted = 12;
+    Error error = 13;
+  }
+  reserved 2 to 9, 14 to 29;
+}
+
+message FsTransferProgress {
+  string transfer_id = 1;
+  uint64 request_id = 2;
+  FileDirection direction = 3;
+  string remote_path = 4;
+  string filename = 5;
+  uint64 total_bytes = 6;
+  uint64 transferred_bytes = 7;
+  uint64 offset = 8;
+  FileTransferState state = 9;
+  string error_message_key = 10;
+  reserved 11 to 19;
+}
+
+// ---- 远程终端（控制面；PTY 字节流可经后续数据通道承载，或按能力走控制通道路由） ----
+
+message TermOpenRequest {
+  uint32 term_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+  string shell = 4;
+  string cwd = 5;
+  reserved 6 to 11;
+}
+
+message TermOpenResponse {
+  uint32 term_id = 1;
+  oneof outcome {
+    TermOpened opened = 2;
+    Error error = 3;
+  }
+  reserved 4 to 11;
+}
+
+message TermOpened {
+  string shell_name = 1;
+  string cwd = 2;
+  reserved 3 to 7;
+}
+
+message TermData {
+  uint32 term_id = 1;
+  bytes data = 2; // 原始终端字节流；替代 v1 data_b64
+  uint64 seq = 3;
+  reserved 4 to 11;
+}
+
+message TermResize {
+  uint32 term_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+  reserved 4 to 7;
+}
+
+message TermClose {
+  uint32 term_id = 1;
+  reserved 2 to 7;
+}
+
+message TermExit {
+  uint32 term_id = 1;
+  int32 exit_code = 2;
+  string reason = 3;
+  reserved 4 to 7;
+}

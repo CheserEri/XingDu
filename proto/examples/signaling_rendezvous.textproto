@@ -1,0 +1,6 @@
+# 会合示例：宿主用一次性短期票据登记端点
+rendezvous_register {
+  ticket: "0123456789abcdef0123456789abcdef0123456789abcdef"
+  device_code: "123456789"
+  listen_port: 39481
+}

@@ -1,0 +1,20 @@
+# 握手示例 1/2：控制端发起版本与能力协商
+# 校验：protoc -I proto --encode=xingdu.protocol.v2.SignalingMessage < signaling_handshake.textproto | ...
+client_hello {
+  min_version { major: 2 minor: 0 }
+  max_version { major: 2 minor: 2 }
+  capabilities { id: "control.input.mouse" version: 1 }
+  capabilities { id: "control.input.keyboard" version: 1 }
+  capabilities { id: "control.window_topology" version: 1 }
+  capabilities { id: "control.clipboard.text" version: 1 }
+  capabilities { id: "control.clipboard.image" version: 1 }
+  capabilities { id: "core.file_transfer_control" version: 1 }
+  required_capabilities { id: "control.input.keyboard" version: 1 }
+  info {
+    platform: "windows"
+    app_version: "0.14.6"
+    device_id: "client-device-id-placeholder"
+    device_name: "Test Controller"
+    locale: "zh-CN"
+  }
+}

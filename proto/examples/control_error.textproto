@@ -1,0 +1,13 @@
+# 控制消息示例：窗口不存在错误（请求/响应关联）
+header {
+  correlation_id: 42
+  sent_at_unix_us: 1735800002000000
+  sender_device_id: "host-device-id-placeholder"
+}
+error {
+  code: ERROR_CODE_WINDOW_NOT_FOUND
+  message_key: "host.window_not_found"
+  args { key: "window_id" value: "999999" }
+  retryable: false
+  detail: "example diagnostic only"
+}

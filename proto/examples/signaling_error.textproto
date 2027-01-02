@@ -1,0 +1,9 @@
+# 错误示例：认证失败（结构化错误码 + 本地化 key）
+error {
+  code: ERROR_CODE_AUTH_PIN_INVALID
+  message_key: "auth.err.pin_invalid"
+  args { key: "attempts_left" value: "4" }
+  retryable: true
+  retry_after_ms: 0
+  detail: "example only; never include PIN or tokens here"
+}

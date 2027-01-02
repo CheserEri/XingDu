@@ -1,0 +1,12 @@
+# 认证成功示例
+auth_result {
+  ok {
+    device_id: "host-device-id-placeholder"
+    device_name: "Test Host"
+    device_code: "123456789"
+    endpoint_id: "host-endpoint-id-placeholder"
+    os: "windows"
+    app: "xingdu"
+    app_version: "0.14.6"
+  }
+}

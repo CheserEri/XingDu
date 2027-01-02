@@ -1,0 +1,11 @@
+# 认证示例：控制端发送 AuthRequest（PIN 配对 / 证书挑战入口）
+auth_request {
+  device_id: "client-device-id-placeholder"
+  device_name: "Test Controller"
+  device_code: "987654321"
+  endpoint_id: "client-endpoint-id-placeholder"
+  os: "windows"
+  app: "xingdu"
+  pin: "123456"
+  client_certificate_der: "example-der-bytes-not-a-real-cert"
+}

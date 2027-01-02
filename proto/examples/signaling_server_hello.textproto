@@ -1,0 +1,19 @@
+# 握手示例 2/2：被控端返回选定版本与协商后的能力集
+server_hello {
+  selected_version { major: 2 minor: 1 }
+  negotiated_capabilities { id: "control.input.mouse" version: 1 }
+  negotiated_capabilities { id: "control.input.keyboard" version: 1 }
+  negotiated_capabilities { id: "control.window_topology" version: 1 }
+  negotiated_capabilities { id: "control.clipboard.text" version: 1 }
+  negotiated_capabilities { id: "core.file_transfer_control" version: 1 }
+  info {
+    device_id: "host-device-id-placeholder"
+    device_name: "Test Host"
+    device_code: "123456789"
+    endpoint_id: "host-endpoint-id-placeholder"
+    os: "windows"
+    app: "xingdu"
+    app_version: "0.14.6"
+  }
+  server_nonce: "0123456789abcdef0123456789abcdef"
+}

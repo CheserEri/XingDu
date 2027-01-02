@@ -1,0 +1,143 @@
+syntax = "proto3";
+
+package xingdu.protocol.v2;
+
+option csharp_namespace = "XingDu.Protocol.V2";
+
+import "xingdu/v2/common.proto";
+
+// 信令合同：握手（版本/能力协商）、认证、会合（rendezvous）与一次性票据控制。
+// 本文件不定义具体传输/分帧/打洞实现；XDC1/XDUP/RV1 等承载细节由后续传输任务定义。
+// 字段号只增不改不删；历史空洞用 reserved 封存。
+
+message SignalingMessage {
+  oneof body {
+    // ---- 握手：版本 + 能力协商 ----
+    ClientHello client_hello = 1;
+    ServerHello server_hello = 2;
+
+    // ---- 认证：PIN / 设备证书挑战-签名 ----
+    AuthRequest auth_request = 3;
+    AuthChallenge auth_challenge = 4;
+    AuthProof auth_proof = 5;
+    AuthResult auth_result = 6;
+
+    // ---- 会合：宿主登记 / 控制端查询 / 打洞通知 ----
+    RendezvousRegister rendezvous_register = 10;
+    RendezvousQuery rendezvous_query = 11;
+    RendezvousRegisterAck rendezvous_register_ack = 12;
+    RendezvousPeer rendezvous_peer = 13;
+    RendezvousPunch rendezvous_punch = 14;
+    RendezvousPing rendezvous_ping = 15;
+    RendezvousPong rendezvous_pong = 16;
+    RendezvousBye rendezvous_bye = 17;
+
+    // ---- 通用错误（任何阶段均可返回） ----
+    Error error = 90;
+  }
+  reserved 7 to 9, 18 to 89, 91 to 99;
+}
+
+// 握手请求：发起方（控制端或被控端）发出。
+message ClientHello {
+  ProtocolVersion min_version = 1;             // 可接受的最低协议版本（含）
+  ProtocolVersion max_version = 2;             // 可接受的最高协议版本（含）
+  repeated Capability capabilities = 3;        // 本端声明的可选能力
+  repeated Capability required_capabilities = 4; // 本端要求对端必须提供的能力（含最低能力版本）
+  ClientInfo info = 5;
+  reserved 6 to 15;
+}
+
+// 握手响应：对端选定版本与协商结果；失败时改回 SignalingMessage.error 并关闭连接。
+message ServerHello {
+  ProtocolVersion selected_version = 1;
+  repeated Capability negotiated_capabilities = 2; // 双方交集及各自去重后的协商版本
+  PeerInfo info = 3;
+  bytes server_nonce = 4; // 可选：后续挑战/防重放用随机数（长度由安全规范约定）
+  reserved 5 to 15;
+}
+
+// 认证请求（v1 auth 消息的 v2 结构）。
+message AuthRequest {
+  string device_id = 1;
+  string device_name = 2;
+  string device_code = 3;
+  string endpoint_id = 4;
+  string os = 5;
+  string app = 6;
+  string pin = 7;                      // 访问密码；仅经 TLS 传输，服务端不落盘
+  bytes client_certificate_der = 8;    // 控制端设备证书 DER（公钥）；首配对登记指纹用
+  reserved 9 to 15;
+}
+
+// 免密挑战：当 PIN 不匹配但设备已登记且 AllowInbound 时可发。
+message AuthChallenge {
+  bytes nonce = 1; // 32 字节随机挑战；客户端用设备私钥 RSA PKCS#1 v1.5 SHA-256 签名
+  reserved 2 to 7;
+}
+
+// 挑战签名响应。
+message AuthProof {
+  bytes signature = 1;
+  reserved 2 to 7;
+}
+
+// 认证结果：成功返回对端设备信息，失败返回 Error（AUTH_* 错误码）。
+message AuthResult {
+  oneof outcome {
+    PeerInfo ok = 1;
+    Error error = 2;
+  }
+  reserved 3 to 15;
+}
+
+// 一次性短期票据会合：宿主登记（对应 v1 XDC1 REG；票据经 HTTPS 短期签发，不在此定义签发接口）。
+message RendezvousRegister {
+  string ticket = 1;       // 一次性票据（48 位小写 hex；仅作凭证传递，禁止记录日志）
+  string device_code = 2;  // 宿主 9 位设备码
+  uint32 listen_port = 3;  // 宿主 TCP 服务端口（0 表示未公布）
+  reserved 4 to 15;
+}
+
+// 控制端查询（对应 v1 XDC1 QUERY）。
+message RendezvousQuery {
+  string ticket = 1;
+  string target_device_code = 2;
+  reserved 3 to 15;
+}
+
+// 宿主登记成功响应（对应 XDC1 OK）。
+message RendezvousRegisterAck {
+  uint32 host_ttl_ms = 1;
+  uint32 refresh_interval_ms = 2;
+  reserved 3 to 15;
+}
+
+// 查询成功响应（对应 XDC1 PEER）。
+message RendezvousPeer {
+  string host_address = 1; // IP 字面量（IPv4/IPv6）
+  uint32 host_port = 2;
+  uint64 session_id = 3;   // 本次房间/流会话 ID
+  reserved 4 to 15;
+}
+
+// 宿主收到的打洞通知（对应 XDC1 PUNCH）。
+message RendezvousPunch {
+  uint64 session_id = 1;
+  string client_address = 2;
+  uint32 client_port = 3;
+  reserved 4 to 15;
+}
+
+// 保活与优雅退出（对应 RV1 PING/PONG/BYE 语义）。
+message RendezvousPing {
+  reserved 1 to 7;
+}
+
+message RendezvousPong {
+  reserved 1 to 7;
+}
+
+message RendezvousBye {
+  reserved 1 to 7;
+}

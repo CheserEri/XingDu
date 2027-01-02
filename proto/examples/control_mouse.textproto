@@ -1,0 +1,15 @@
+# 控制消息示例：整桌面鼠标左键按下
+header {
+  correlation_id: 0
+  sent_at_unix_us: 1735800000000000
+  sender_device_id: "client-device-id-placeholder"
+}
+mouse {
+  window_id: 2147483392 # 0x7FFF_FF00 整桌面
+  x: 640
+  y: 360
+  event_type: MOUSE_EVENT_DOWN
+  button: MOUSE_BUTTON_LEFT
+  click_count: 1
+  modifiers: 0
+}
