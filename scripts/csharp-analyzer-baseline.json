@@ -1,0 +1,179 @@
+{
+    "description":  "C# 存量分析器警告基线（只卡新增）；由 scripts/csharp-quality.ps1 -UpdateBaseline 生成，修复存量后请同步下调。",
+    "totalWarnings":  258,
+    "ruleCounts":  {
+                       "CA1001":  5,
+                       "CA1305":  39,
+                       "CA1309":  1,
+                       "CA1310":  3,
+                       "CA1401":  42,
+                       "CA1513":  1,
+                       "CA1707":  42,
+                       "CA1716":  1,
+                       "CA1805":  15,
+                       "CA1806":  45,
+                       "CA1822":  31,
+                       "CA1836":  1,
+                       "CA1838":  6,
+                       "CA1841":  2,
+                       "CA1859":  4,
+                       "CA1861":  1,
+                       "CA1862":  7,
+                       "CA1865":  4,
+                       "CA1869":  3,
+                       "CA2016":  1,
+                       "CA2101":  1,
+                       "CA2244":  2,
+                       "CA5359":  1
+                   },
+    "files":  {
+                  "src/XingDu.App/App/App.xaml.cs":  {
+                                                         "CA1001":  1,
+                                                         "CA1806":  2
+                                                     },
+                  "src/XingDu.App/App/AppState.cs":  {
+                                                         "CA1305":  1,
+                                                         "CA1805":  13,
+                                                         "CA1822":  1,
+                                                         "CA1869":  1
+                                                     },
+                  "src/XingDu.App/Client/AudioStreamPlayer.cs":  {
+                                                                     "CA1806":  3
+                                                                 },
+                  "src/XingDu.App/Client/DeviceBookStore.cs":  {
+                                                                   "CA1869":  1
+                                                               },
+                  "src/XingDu.App/Client/DragOutTransferCoordinator.cs":  {
+                                                                              "CA1806":  1,
+                                                                              "CA1838":  1,
+                                                                              "CA1859":  1
+                                                                          },
+                  "src/XingDu.App/Client/ProxyWindow.xaml.cs":  {
+                                                                    "CA1805":  1,
+                                                                    "CA1806":  4,
+                                                                    "CA1822":  1
+                                                                },
+                  "src/XingDu.App/Client/RemotePeerSession.cs":  {
+                                                                     "CA1805":  1,
+                                                                     "CA1841":  2
+                                                                 },
+                  "src/XingDu.App/Client/VideoDisplayRenderer.cs":  {
+                                                                        "CA1806":  2
+                                                                    },
+                  "src/XingDu.App/Core/BridgeSupport.cs":  {
+                                                               "CA1001":  1,
+                                                               "CA1716":  1,
+                                                               "CA1869":  1
+                                                           },
+                  "src/XingDu.App/Core/ReliableUdp.cs":  {
+                                                             "CA1513":  1,
+                                                             "CA2016":  1
+                                                         },
+                  "src/XingDu.App/Core/XingDuBridge.cs":  {
+                                                              "CA1305":  1,
+                                                              "CA1822":  16,
+                                                              "CA5359":  1
+                                                          },
+                  "src/XingDu.App/Host/HostAudioStreamer.cs":  {
+                                                                   "CA1806":  1
+                                                               },
+                  "src/XingDu.App/Host/InputInjector.cs":  {
+                                                               "CA1806":  8
+                                                           },
+                  "src/XingDu.App/Host/MobileViewportCoordinator.cs":  {
+                                                                           "CA1806":  2
+                                                                       },
+                  "src/XingDu.App/Host/MultiWindowCaptureManager.cs":  {
+                                                                           "CA1806":  1,
+                                                                           "CA1836":  1
+                                                                       },
+                  "src/XingDu.App/Host/ScreenCaptureEngine.cs":  {
+                                                                     "CA1806":  1
+                                                                 },
+                  "src/XingDu.App/Host/WindowCatalog.cs":  {
+                                                               "CA1309":  1,
+                                                               "CA1806":  3
+                                                           },
+                  "src/XingDu.App/Media/XingDuNativeMethods.cs":  {
+                                                                      "CA1401":  42,
+                                                                      "CA1707":  42,
+                                                                      "CA2101":  1
+                                                                  },
+                  "src/XingDu.App/Service/ServiceHostWorker.cs":  {
+                                                                      "CA1305":  1
+                                                                  },
+                  "src/XingDu.App/Service/ServicePathsAndConfig.cs":  {
+                                                                          "CA1305":  1
+                                                                      },
+                  "src/XingDu.App/Service/XingDuWindowsService.cs":  {
+                                                                         "CA1806":  1,
+                                                                         "CA1838":  1
+                                                                     },
+                  "src/XingDu.App/Shared/AccountService.cs":  {
+                                                                  "CA1822":  9
+                                                              },
+                  "src/XingDu.App/Shared/AppUpdater.cs":  {
+                                                              "CA1001":  1,
+                                                              "CA1305":  8,
+                                                              "CA1310":  3
+                                                          },
+                  "src/XingDu.App/Shared/DesktopWallpaperProvider.cs":  {
+                                                                            "CA1838":  1
+                                                                        },
+                  "src/XingDu.App/Shared/KeyboardShortcuts.cs":  {
+                                                                     "CA1822":  2
+                                                                 },
+                  "src/XingDu.App/Shared/LinkDiagnosisEvaluator.cs":  {
+                                                                          "CA1305":  13,
+                                                                          "CA1861":  1
+                                                                      },
+                  "src/XingDu.App/Shared/Localization.cs":  {
+                                                                "CA1865":  2,
+                                                                "CA2244":  2
+                                                            },
+                  "src/XingDu.App/Shared/PowerAssertion.cs":  {
+                                                                  "CA1806":  3
+                                                              },
+                  "src/XingDu.App/Shared/TailscaleProvider.cs":  {
+                                                                     "CA1822":  1
+                                                                 },
+                  "src/XingDu.App/Shared/Win32Interop.cs":  {
+                                                                "CA1806":  6,
+                                                                "CA1838":  3
+                                                            },
+                  "src/XingDu.App/Shared/XingDuLogger.cs":  {
+                                                                "CA1305":  9
+                                                            },
+                  "src/XingDu.App/Views/AntiFraudWarningDialog.xaml.cs":  {
+                                                                              "CA1806":  1
+                                                                          },
+                  "src/XingDu.App/Views/CommunityDialogs.cs":  {
+                                                                   "CA1001":  2,
+                                                                   "CA1806":  2
+                                                               },
+                  "src/XingDu.App/Views/DeviceEditorDialog.xaml.cs":  {
+                                                                          "CA1305":  2,
+                                                                          "CA1806":  1
+                                                                      },
+                  "src/XingDu.App/Views/DuotoneIcon.cs":  {
+                                                              "CA1859":  1
+                                                          },
+                  "src/XingDu.App/Views/FileTransferDialog.xaml.cs":  {
+                                                                          "CA1305":  1,
+                                                                          "CA1865":  2
+                                                                      },
+                  "src/XingDu.App/Views/MainWindow.xaml.cs":  {
+                                                                  "CA1305":  2,
+                                                                  "CA1806":  1,
+                                                                  "CA1822":  1,
+                                                                  "CA1859":  2,
+                                                                  "CA1862":  7
+                                                              },
+                  "src/XingDu.App/Views/ShortcutEditDialog.xaml.cs":  {
+                                                                          "CA1806":  1
+                                                                      },
+                  "src/XingDu.App/Views/SoftwareUpdateDialog.cs":  {
+                                                                       "CA1806":  1
+                                                                   }
+              }
+}

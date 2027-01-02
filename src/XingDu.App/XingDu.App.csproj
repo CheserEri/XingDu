@@ -21,6 +21,10 @@
     <StartupObject>XingDu.App.Program</StartupObject>
     <!-- Hybrid WPF + WinForms (NotifyIcon) app: WPF requires PerMonitorV2 in app.manifest; suppress WinForms-only WFAC010 -->
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
+    <!-- 代码质量门禁：.NET 分析器 + .editorconfig 代码风格；存量警告基线见 scripts/csharp-analyzer-baseline.json（只卡新增） -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>
 
   <ItemGroup>
