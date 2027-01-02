@@ -84,7 +84,7 @@ internal static class LegacySignalingTranslator
         message = null;
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(utf8Json.ToArray());
+            using JsonDocument doc = JsonDocument.Parse(utf8Json.ToArray(), new JsonDocumentOptions { MaxDepth = BridgeWire.MaxJsonDepth });
             JsonElement root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return false;
             string type = GetString(root, "t");

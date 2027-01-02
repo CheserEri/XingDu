@@ -74,7 +74,7 @@ public sealed partial class XingDuBridge
 
             while (!channel.CancellationToken.IsCancellationRequested)
             {
-                byte[]? frame = await BridgeWire.ReadFrameAsync(ssl, 32 << 20, channel.CancellationToken).ConfigureAwait(false);
+                byte[]? frame = await BridgeWire.ReadFrameAsync(ssl, 32 << 20, channel.CancellationToken, "v2-client").ConfigureAwait(false);
                 if (frame == null) break;
                 DispatchClientFrame(frame);
             }

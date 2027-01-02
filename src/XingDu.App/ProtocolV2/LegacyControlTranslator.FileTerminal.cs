@@ -229,7 +229,7 @@ internal static partial class LegacyControlTranslator
         if (bytes == null || bytes.IsEmpty) return null;
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(bytes.ToStringUtf8());
+            using JsonDocument doc = JsonDocument.Parse(bytes.ToStringUtf8(), new JsonDocumentOptions { MaxDepth = BridgeWire.MaxJsonDepth });
             return doc.RootElement.Clone();
         }
         catch (JsonException)

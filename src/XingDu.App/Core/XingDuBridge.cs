@@ -46,6 +46,9 @@ public sealed partial class XingDuBridge : IDisposable
     // Client state
     private PeerChannel? _client;
     private string _activePeerId = "";
+    private readonly TokenBucketRateLimiter _clientControlRateLimiter = new();
+    private readonly ThrottledWarningLogger _protocolWarnings = new();
+    private readonly ThrottledWarningLogger _protocolRateLimitLogs = new();
     // 上次成功连接的传输路线缓存（key=9位设备码）：命中后跳过多余探测，缩短二次连接时间
     private readonly Dictionary<string, CachedDialRoute> _dialRoutes = new(StringComparer.Ordinal);
 
@@ -726,17 +729,18 @@ public sealed partial class XingDuBridge : IDisposable
             // Read loop
             using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt))
             {
+                var hostRateLimiter = new TokenBucketRateLimiter();
                 while (!readCts.IsCancellationRequested)
                 {
-                    var frame = await BridgeWire.ReadFrameAsync(ssl, 32 << 20, readCts.Token).ConfigureAwait(false);
+                    var frame = await BridgeWire.ReadFrameAsync(ssl, 32 << 20, readCts.Token, "v1-host").ConfigureAwait(false);
                     if (frame == null) break;
                     if (frame[0] == BridgeWire.KindControl)
                     {
-                        DispatchHostControl(frame.AsSpan(1));
+                        DispatchHostControl(frame.AsSpan(1), hostRateLimiter);
                     }
                     else if (ProtocolV2Feature.IsEnabled && frame[0] == BridgeWire.KindControlV2)
                     {
-                        DispatchHostV2Control(frame.AsSpan(1));
+                        DispatchHostV2Control(frame.AsSpan(1), hostRateLimiter);
                     }
                 }
             }
@@ -781,22 +785,43 @@ public sealed partial class XingDuBridge : IDisposable
         }
     }
 
-    private void DispatchHostControl(ReadOnlySpan<byte> utf8Json)
+    internal void SetProtocolWarnSinkForTests(Action<string>? sink)
     {
+        _protocolWarnings.SetSinkForTests(sink);
+        _protocolRateLimitLogs.SetSinkForTests(sink);
+    }
+
+    internal void DispatchHostControl(ReadOnlySpan<byte> utf8Json, TokenBucketRateLimiter? rateLimiter = null)
+    {
+        if (rateLimiter != null && !rateLimiter.TryConsume())
+        {
+            _protocolRateLimitLogs.Warn("rate_limited", $"v1 host control dropped bytes={utf8Json.Length}");
+            return;
+        }
+        ControlEventMessage? msg;
         try
         {
-            var msg = JsonSerializer.Deserialize<ControlEventMessage>(utf8Json);
-            if (msg == null) return;
-            if (string.Equals(msg.Type, "auth", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(msg.Type, "auth_ok", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(msg.Type, "auth_err", StringComparison.OrdinalIgnoreCase))
-                return;
-            if (string.Equals(msg.Type, "ping", StringComparison.OrdinalIgnoreCase))
-                return;
+            msg = JsonSerializer.Deserialize<ControlEventMessage>(utf8Json);
+        }
+        catch (Exception ex)
+        {
+            _protocolWarnings.Warn("malformed_json", $"v1 host control rejected bytes={utf8Json.Length} err={ex.GetType().Name}");
+            return;
+        }
+        if (msg == null) return;
+        if (string.Equals(msg.Type, "auth", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(msg.Type, "auth_ok", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(msg.Type, "auth_err", StringComparison.OrdinalIgnoreCase))
+            return;
+        if (string.Equals(msg.Type, "ping", StringComparison.OrdinalIgnoreCase))
+            return;
+        try
+        {
             OnControlEvent?.Invoke(msg);
         }
-        catch
+        catch (Exception ex)
         {
+            _protocolWarnings.Warn("handler_error", $"v1 host control handler failed err={ex.GetType().Name}");
         }
     }
 
@@ -1359,24 +1384,44 @@ public sealed partial class XingDuBridge : IDisposable
         throw new InvalidOperationException("无法解析目标地址");
     }
 
-    private void DispatchClientFrame(byte[] frame)
+    internal void DispatchClientFrame(byte[] frame)
     {
+        if (frame == null || frame.Length == 0)
+        {
+            _protocolWarnings.Warn("empty_frame", "client frame rejected bytes=0");
+            return;
+        }
         switch (frame[0])
         {
             case BridgeWire.KindControl:
             {
+                if (!_clientControlRateLimiter.TryConsume())
+                {
+                    _protocolRateLimitLogs.Warn("rate_limited", $"v1 client control dropped bytes={frame.Length}");
+                    return;
+                }
+                ControlEventMessage? msg;
                 try
                 {
-                    var msg = JsonSerializer.Deserialize<ControlEventMessage>(frame.AsSpan(1));
-                    if (msg == null) return;
-                    if (string.Equals(msg.Type, "auth_ok", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(msg.Type, "auth_err", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(msg.Type, "ping", StringComparison.OrdinalIgnoreCase))
-                        return;
+                    msg = JsonSerializer.Deserialize<ControlEventMessage>(frame.AsSpan(1));
+                }
+                catch (Exception ex)
+                {
+                    _protocolWarnings.Warn("malformed_json", $"v1 client control rejected bytes={frame.Length - 1} err={ex.GetType().Name}");
+                    return;
+                }
+                if (msg == null) return;
+                if (string.Equals(msg.Type, "auth_ok", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(msg.Type, "auth_err", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(msg.Type, "ping", StringComparison.OrdinalIgnoreCase))
+                    return;
+                try
+                {
                     OnControlEvent?.Invoke(msg);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    _protocolWarnings.Warn("handler_error", $"v1 client control handler failed err={ex.GetType().Name}");
                 }
                 break;
             }

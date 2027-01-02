@@ -22,9 +22,12 @@ internal static class BridgeWire
     public const byte KindControlV2 = 4;
     public const byte KindSignalingV2 = 5;
 
+    public const int MaxJsonDepth = 32;
+
     public static readonly JsonSerializerOptions JsonOpts = new()
     {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        MaxDepth = MaxJsonDepth
     };
 
     public static byte[] Frame(byte kind, byte[] payload)
@@ -59,7 +62,12 @@ internal static class BridgeWire
         await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    public static async Task<byte[]?> ReadFrameAsync(Stream stream, int maxLength, CancellationToken ct)
+    public static async Task<byte[]?> ReadFrameAsync(
+        Stream stream,
+        int maxLength,
+        CancellationToken ct,
+        string contextTag = "session",
+        Action<string>? warnLog = null)
     {
         var header = new byte[4];
         int got = 0;
@@ -70,7 +78,13 @@ internal static class BridgeWire
             got += n;
         }
         int len = BinaryPrimitives.ReadInt32BigEndian(header);
-        if (len <= 0 || len > maxLength) return null;
+        if (len <= 0 || len > maxLength)
+        {
+            string msg = $"frame length rejected context={contextTag} len={len} max={maxLength}";
+            if (warnLog != null) warnLog(msg);
+            else XingDuLogger.Shared.Warn("PROTO", msg);
+            return null;
+        }
         var payload = new byte[len];
         got = 0;
         while (got < len)
@@ -100,6 +114,7 @@ internal static class BridgeWire
 
     public static EncodedVideoPacket? ParseVideoFrame(byte[] frame)
     {
+        if (frame == null || frame.Length < 2) return null;
         var p = frame.AsSpan(1);
         if (p.Length < 18) return null;
         return new EncodedVideoPacket
@@ -131,6 +146,7 @@ internal static class BridgeWire
 
     public static EncodedAudioPacket? ParseAudioFrame(byte[] frame)
     {
+        if (frame == null || frame.Length < 2) return null;
         var p = frame.AsSpan(1);
         if (p.Length < 15) return null;
         return new EncodedAudioPacket

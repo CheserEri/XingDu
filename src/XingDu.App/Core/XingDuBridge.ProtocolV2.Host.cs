@@ -211,12 +211,13 @@ public sealed partial class XingDuBridge
     private async Task RunHostV2ReadLoopAsync(SslStream ssl, CancellationToken hostCt)
     {
         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(hostCt);
+        var hostRateLimiter = new TokenBucketRateLimiter();
         while (!readCts.IsCancellationRequested)
         {
-            byte[]? frame = await BridgeWire.ReadFrameAsync(ssl, 32 << 20, readCts.Token).ConfigureAwait(false);
+            byte[]? frame = await BridgeWire.ReadFrameAsync(ssl, 32 << 20, readCts.Token, "v2-host").ConfigureAwait(false);
             if (frame == null) break;
-            if (frame[0] == BridgeWire.KindControl) DispatchHostControl(frame.AsSpan(1));
-            else if (frame[0] == BridgeWire.KindControlV2) DispatchHostV2Control(frame.AsSpan(1));
+            if (frame[0] == BridgeWire.KindControl) DispatchHostControl(frame.AsSpan(1), hostRateLimiter);
+            else if (frame[0] == BridgeWire.KindControlV2) DispatchHostV2Control(frame.AsSpan(1), hostRateLimiter);
         }
     }
 
