@@ -55,6 +55,8 @@ public sealed class UserPrefsModel
     public string AccountToken { get; set; } = "";
     public bool AccountAutoHost { get; set; } = true;
     public string DeviceName { get; set; } = "";
+    /// <summary>从账号云端同步下来的本机自定义名称（custom_name），优先于本机自报名称。</summary>
+    public string CloudCustomDeviceName { get; set; } = "";
     public List<string> RemovedAccountDeviceIds { get; set; } = new();
     /// <summary>功能快捷键覆盖表：ActionId → 规范化组合（空串表示显式未设置；缺省按默认键）。</summary>
     public Dictionary<string, string> FunctionShortcuts { get; set; } = new();
@@ -732,6 +734,8 @@ public sealed class AppState : ObservableBase, IDisposable
     {
         get
         {
+            string cloud = (_prefs.CloudCustomDeviceName ?? "").Trim();
+            if (!string.IsNullOrEmpty(cloud)) return cloud;
             string configured = (_prefs.DeviceName ?? "").Trim();
             if (!string.IsNullOrEmpty(configured)) return configured;
             string runtime = (_myDeviceName ?? "").Trim();
@@ -750,6 +754,7 @@ public sealed class AppState : ObservableBase, IDisposable
         if (wasTruncated) trimmed = trimmed[..64];
         string effective = wasBlank ? Environment.MachineName : trimmed;
         _prefs.DeviceName = wasBlank ? "" : trimmed;
+        _prefs.CloudCustomDeviceName = "";
         SavePrefs();
 
         bool ok = ApplyLocalDeviceNameToBridges(effective);
@@ -764,7 +769,7 @@ public sealed class AppState : ObservableBase, IDisposable
         OnPropertyChanged(nameof(LocalDeviceName));
         StatusLog = L10n.F("state.device_name_saved", effective);
         StateMutated?.Invoke();
-        Task<bool>? cloudTask = IsAccountLoggedIn ? SyncAccountAfterDeviceNameSaveAsync() : null;
+        Task<bool>? cloudTask = IsAccountLoggedIn ? SyncAccountAfterDeviceNameSaveAsync(effective, wasBlank) : null;
         return new DeviceNameSaveOutcome
         {
             LocalOk = ok,
@@ -776,13 +781,53 @@ public sealed class AppState : ObservableBase, IDisposable
         };
     }
 
-    private async Task<bool> SyncAccountAfterDeviceNameSaveAsync()
+    private async Task<bool> SyncAccountAfterDeviceNameSaveAsync(string effectiveName, bool wasBlank)
     {
         // 等既有周期同步结束后再上报一次，确保云端收到的是刚保存的新名称。
         for (int i = 0; i < 40 && _accountSyncInFlight; i++)
             await Task.Delay(50);
         if (_accountSyncInFlight) return false;
+        if (!string.IsNullOrWhiteSpace(_myDeviceId))
+        {
+            // 账号云端 custom_name 是设备列表展示的权威名称：本机设置页改名后同步更新云端，
+            // 否则其它端仍显示旧名，本机下轮同步也会被旧 custom_name 覆盖。
+            string uploadName = wasBlank ? "" : effectiveName;
+            try
+            {
+                var renameRes = await _accountApi.RenameDeviceAsync(_accountServerUrl, _accountToken, _myDeviceId, uploadName);
+                if (renameRes.Unauthorized)
+                {
+                    ClearAccountSessionState(renameRes.Error);
+                    return false;
+                }
+                if (!renameRes.Ok)
+                {
+                    AccountErrorText = renameRes.Error;
+                    return false;
+                }
+                _prefs.CloudCustomDeviceName = uploadName;
+                SavePrefs();
+            }
+            catch (Exception ex)
+            {
+                XingDuLogger.Shared.Info("ACCOUNT", $"sync self device name failed: {ex.Message}");
+                return false;
+            }
+        }
         return await AccountSyncNowAsync();
+    }
+
+    /// <summary>本机向账号上报的自报名（不含云端 custom_name 覆盖），用于保持“恢复默认名称”可回到本机名/计算机名。</summary>
+    private string GetBaseLocalDeviceName()
+    {
+        string configured = (_prefs.DeviceName ?? "").Trim();
+        if (!string.IsNullOrEmpty(configured)) return configured;
+        string cloud = (_prefs.CloudCustomDeviceName ?? "").Trim();
+        string runtime = (_myDeviceName ?? "").Trim();
+        if (!string.IsNullOrEmpty(runtime) &&
+            (string.IsNullOrEmpty(cloud) || !string.Equals(runtime, cloud, StringComparison.Ordinal)))
+            return runtime;
+        return Environment.MachineName;
     }
 
     private bool ApplyLocalDeviceNameToBridges(string effectiveName)
@@ -793,6 +838,35 @@ public sealed class AppState : ObservableBase, IDisposable
         foreach (var s in _sessions.Values)
             s.Bridge.SetDeviceName(effectiveName);
         return ok;
+    }
+
+    /// <summary>
+    /// 账号同步返回本机 custom_name 时，把它作为本机权威设备名同步到设置页、局域网/远控身份与服务宿主；
+    /// 云端清除 custom_name 时回退到本机自报名称或计算机名。
+    /// </summary>
+    private void ApplySyncedCloudDeviceName(string? cloudCustomName)
+    {
+        string normalized = (cloudCustomName ?? "").Trim();
+        string previous = (_prefs.CloudCustomDeviceName ?? "").Trim();
+        bool cloudChanged = !string.Equals(previous, normalized, StringComparison.Ordinal);
+        if (cloudChanged)
+        {
+            _prefs.CloudCustomDeviceName = normalized;
+            SavePrefs();
+        }
+        string localBase = !string.IsNullOrWhiteSpace(_prefs.DeviceName) ? _prefs.DeviceName.Trim() : Environment.MachineName;
+        string effective = normalized.Length > 0 ? normalized : localBase;
+        bool runtimeChanged = !string.Equals((_myDeviceName ?? "").Trim(), effective, StringComparison.Ordinal);
+        if (!cloudChanged && !runtimeChanged) return;
+
+        _myDeviceName = effective;
+        ApplyLocalDeviceNameToBridges(effective);
+        CaptureManager.HostDisplayName = effective;
+        if (IsServiceModeActive)
+            PushServicePatchIfActive(new ServiceHostConfigPatch { DeviceName = effective });
+        OnPropertyChanged(nameof(LocalDeviceName));
+        XingDuLogger.Shared.Info("ACCOUNT", $"self device name synced from cloud: {effective}");
+        StateMutated?.Invoke();
     }
 
     private string _coordStatusText = L10n.T("host.coord_off");
@@ -1033,11 +1107,14 @@ public sealed class AppState : ObservableBase, IDisposable
         HostBridge = new XingDuBridge(configDir: customConfigDir);
         ProbeBridge = new XingDuBridge(configDir: customConfigDir);
         DiagBridge = new XingDuBridge(configDir: customConfigDir);
-        if (!string.IsNullOrWhiteSpace(_prefs.DeviceName))
+        string startupCloudName = (_prefs.CloudCustomDeviceName ?? "").Trim();
+        string startupConfiguredName = (_prefs.DeviceName ?? "").Trim();
+        string startupName = startupCloudName.Length > 0 ? startupCloudName : startupConfiguredName;
+        if (startupName.Length > 0)
         {
-            string configuredName = _prefs.DeviceName.Trim();
-            ApplyLocalDeviceNameToBridges(configuredName);
-            CaptureManager.HostDisplayName = configuredName;
+            _myDeviceName = startupName;
+            ApplyLocalDeviceNameToBridges(startupName);
+            CaptureManager.HostDisplayName = startupName;
         }
         HostBridge.SetRequirePinAlways(_prefs.HostVerifyMode != "trusted_bypass");
         DeviceBook = new DeviceBookStore(appDataDir);
@@ -2530,7 +2607,7 @@ public sealed class AppState : ObservableBase, IDisposable
                 StateMutated?.Invoke();
                 return false;
             }
-            string deviceName = string.IsNullOrWhiteSpace(_myDeviceName) ? Environment.MachineName : _myDeviceName;
+            string deviceName = GetBaseLocalDeviceName();
             WallpaperSnapshot? wallpaperSnap = null;
             try
             {
@@ -2573,8 +2650,11 @@ public sealed class AppState : ObservableBase, IDisposable
             }
             AccountErrorText = "";
             XingDuLogger.Shared.Info("ACCOUNT", $"sync ok self={_myDeviceId} devices={res.Devices.Count} hostRunning={IsHostRunning}");
-            string serverSelfWallpaperHash = res.Devices
-                .FirstOrDefault(d => d.DeviceId == _myDeviceId)?.WallpaperHash ?? "";
+            var selfInfo = res.Devices.FirstOrDefault(d => d.DeviceId == _myDeviceId)
+                ?? res.Devices.FirstOrDefault(d => IsSameMachine(d, selfMachineId));
+            if (selfInfo != null)
+                ApplySyncedCloudDeviceName(selfInfo.CustomName);
+            string serverSelfWallpaperHash = selfInfo?.WallpaperHash ?? "";
             if (wallpaperBase64 != null && string.IsNullOrEmpty(serverSelfWallpaperHash))
                 _serverWallpaperHash = localWallpaperHash;
             else
