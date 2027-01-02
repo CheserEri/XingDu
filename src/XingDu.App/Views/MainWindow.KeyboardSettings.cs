@@ -53,7 +53,7 @@ public partial class MainWindow
         // ===== 卡片一：仅控制端响应的快捷键 =====
         var controllerCard = CreateKeyboardCard(out var controllerBody);
         controllerBody.Children.Add(CreateCardHeader(
-            "\uE765",
+            "keyboard",
             L10n.T("kbd.controller.title"),
             L10n.T("kbd.controller.desc"),
             L10n.T("kbd.add"),
@@ -88,7 +88,7 @@ public partial class MainWindow
         var functionCard = CreateKeyboardCard(out var functionBody);
         functionCard.Margin = new Thickness(0, 14, 0, 0);
         functionBody.Children.Add(CreateCardHeader(
-            "\uE765",
+            "keyboard",
             L10n.T("kbd.function.title"),
             L10n.T("kbd.function.desc"),
             L10n.T("kbd.restore_defaults"),
@@ -125,7 +125,7 @@ public partial class MainWindow
         Background = (Brush)FindResource("DividerBrush")
     };
 
-    private Grid CreateCardHeader(string glyph, string title, string desc, string buttonText, RoutedEventHandler onClick)
+    private Grid CreateCardHeader(string iconName, string title, string desc, string buttonText, RoutedEventHandler onClick)
     {
         var grid = new Grid { Margin = new Thickness(20, 16, 20, 16) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -140,11 +140,11 @@ public partial class MainWindow
             Background = new SolidColorBrush(Color.FromRgb(0xF3, 0xF4, 0xF6)),
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Top,
-            Child = new TextBlock
+            Child = new DuotoneIcon
             {
-                Text = glyph,
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = 16,
+                Icon = iconName,
+                Width = 22,
+                Height = 22,
                 Foreground = (Brush)FindResource("TextPrimary"),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
@@ -224,9 +224,7 @@ public partial class MainWindow
 
         var editBtn = new Button
         {
-            Content = "\uE70F",
-            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 14,
+            Content = new DuotoneIcon { Icon = "edit", Width = 18, Height = 18 },
             Width = 28,
             Height = 28,
             Padding = new Thickness(0),

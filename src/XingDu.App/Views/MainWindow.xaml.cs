@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 
@@ -84,7 +85,7 @@ public partial class MainWindow : Window
     {
         public required Border Card { get; init; }
         public required Border IconTile { get; init; }
-        public required TextBlock IconGlyph { get; init; }
+        public required DuotoneIcon IconGlyph { get; init; }
         public required TextBlock AliasText { get; init; }
         public required TextBlock GroupTagText { get; init; }
         public required TextBlock TargetText { get; init; }
@@ -415,7 +416,7 @@ public partial class MainWindow : Window
             HostPinBox.Visibility = _state.IsHostPasswordRevealed ? Visibility.Visible : Visibility.Collapsed;
             HostPinMaskedText.Text = _state.MaskedHostPin;
             HostPinMaskedText.Visibility = _state.IsHostPasswordRevealed ? Visibility.Collapsed : Visibility.Visible;
-            TogglePinEyeBtn.Content = _state.IsHostPasswordRevealed ? "\uE7B3" : "\uE890";
+            TogglePinEyeIcon.Icon = _state.IsHostPasswordRevealed ? "eye" : "eye-off";
 
             bool trustedBypass = !_state.RequirePinAlways;
             if (HostTrustedBypassSwitch.IsChecked != trustedBypass)
@@ -721,7 +722,7 @@ public partial class MainWindow : Window
 
             var closeBtn = new System.Windows.Controls.Button
             {
-                Content = "✕",
+                Content = new DuotoneIcon { Icon = "close", Width = 14, Height = 14 },
                 Padding = new Thickness(7, 2, 7, 2),
                 FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Top,
@@ -1309,7 +1310,7 @@ public partial class MainWindow : Window
                     ? new GridLength(42)
                     : new GridLength(ClampDrawerHeight(_state.DrawerHeight));
             }
-            DrawerCollapseBtn.Content = _isDrawerCollapsed ? "▴" : "▾";
+            DrawerCollapseIcon.Icon = _isDrawerCollapsed ? "collapse-up" : "collapse-down";
             RebuildDrawerContents();
         }
     }
@@ -1336,8 +1337,7 @@ public partial class MainWindow : Window
 
     private static ContextMenu CreateUiMenu() => new()
     {
-        // ContextMenu 会继承 PlacementTarget 的字体；图标按钮上是 Segoe Fluent Icons，
-        // 不显式指定中文字体时菜单文字会显示成方块（tofu）
+        // ContextMenu 不继承窗口字体，不显式指定中文字体时菜单文字可能显示成方块（tofu）
         FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI")
     };
 
@@ -1426,18 +1426,18 @@ public partial class MainWindow : Window
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var iconHost = new Grid { Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            var iconHost = new Grid { Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
             iconHost.Children.Add(new Border
             {
-                Width = 28,
-                Height = 28,
-                CornerRadius = new CornerRadius(6),
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(8),
                 Background = (SolidColorBrush)FindResource(online ? "IconTileBlueBg" : "IconTileGrayBg"),
-                Child = new TextBlock
+                Child = new DuotoneIcon
                 {
-                    Text = "\uE977",
-                    FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                    FontSize = 13,
+                    Icon = "device",
+                    Width = 26,
+                    Height = 26,
                     Foreground = (SolidColorBrush)FindResource(online ? "IconTileBlueFg" : "IconTileGrayFg"),
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -1445,8 +1445,8 @@ public partial class MainWindow : Window
             });
             iconHost.Children.Add(new System.Windows.Shapes.Ellipse
             {
-                Width = 8,
-                Height = 8,
+                Width = 9,
+                Height = 9,
                 Fill = (SolidColorBrush)FindResource(online ? "OnlineDotBrush" : "IconTileGrayFg"),
                 Stroke = (SolidColorBrush)FindResource("SidebarBg"),
                 StrokeThickness = 1.5,
@@ -1592,6 +1592,9 @@ public partial class MainWindow : Window
         DetailHeroConnectedPanel.Visibility = isConn ? Visibility.Visible : Visibility.Collapsed;
         DetailHeroConnectedDim.Visibility = isConn ? Visibility.Visible : Visibility.Collapsed;
         DetailEnterDesktopBtn.Visibility = isConn ? Visibility.Collapsed : Visibility.Visible;
+        var heroClickable = !isConn && !isConnecting;
+        DetailHero.Cursor = heroClickable ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
+        if (!heroClickable) ResetDetailHeroFocus();
         DetailHeroNameStack.Visibility = isConn ? Visibility.Collapsed : Visibility.Visible;
         DetailConnectedText.Text = sess?.IsViewOnly == true
             ? L10n.T("detail.connected_view_only")
@@ -1850,11 +1853,11 @@ public partial class MainWindow : Window
             CornerRadius = new CornerRadius(9),
             Background = (SolidColorBrush)FindResource("IconTileBlueBg")
         };
-        var iconGlyph = new TextBlock
+        var iconGlyph = new DuotoneIcon
         {
-            Text = "\uE977",
-            FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 17,
+            Icon = "device",
+            Width = 22,
+            Height = 22,
             Foreground = (SolidColorBrush)FindResource("IconTileBlueFg"),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
@@ -1940,9 +1943,8 @@ public partial class MainWindow : Window
         var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var starBtn = new System.Windows.Controls.Button
         {
+            Content = new DuotoneIcon { Icon = "star", Width = 18, Height = 18 },
             Style = (Style)FindResource("IconActionButtonStyle"),
-            FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 15,
             Margin = new Thickness(0, 0, 2, 0),
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -1950,9 +1952,7 @@ public partial class MainWindow : Window
 
         var editBtn = new System.Windows.Controls.Button
         {
-            Content = "\uE946",
-            FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 13,
+            Content = new DuotoneIcon { Icon = "edit", Width = 18, Height = 18 },
             ToolTip = L10n.T("btn.edit"),
             Style = (Style)FindResource("IconActionButtonStyle"),
             Foreground = (SolidColorBrush)FindResource("TextSecondary"),
@@ -1960,11 +1960,11 @@ public partial class MainWindow : Window
         };
         editBtn.Click += (_, _) => OpenEditDeviceDialog(CurrentDev());
 
-        var chevron = new TextBlock
+        var chevron = new DuotoneIcon
         {
-            Text = "\uE76C",
-            FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 11,
+            Icon = "chevron-right",
+            Width = 14,
+            Height = 14,
             Foreground = (SolidColorBrush)FindResource("TextSecondary"),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(6, 0, 2, 0),
@@ -2012,7 +2012,8 @@ public partial class MainWindow : Window
         refs.OnlineDot.Visibility = onlineState.IsOnline() || isConn ? Visibility.Visible : Visibility.Collapsed;
         refs.OnlineDot.Fill = (SolidColorBrush)FindResource(online ? "OnlineDotBrush" : "TextPlaceholder");
 
-        refs.StarBtn.Content = dev.IsFavorite ? "\uE735" : "\uE734";
+        if (refs.StarBtn.Content is DuotoneIcon starIcon)
+            starIcon.Icon = dev.IsFavorite ? "star-filled" : "star";
         refs.StarBtn.ToolTip = dev.IsFavorite ? L10n.T("dev.unstar_tip") : L10n.T("dev.star_tip");
         refs.StarBtn.Foreground = dev.IsFavorite
             ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 166, 35))
@@ -2134,6 +2135,95 @@ public partial class MainWindow : Window
     {
         var dev = CurrentDevice(_detailDeviceId);
         if (dev != null) DetailConnectDesktop(dev);
+    }
+
+    private void DetailHero_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (DetailEnterDesktopBtn.Visibility != Visibility.Visible || !DetailEnterDesktopBtn.IsEnabled) return;
+        AnimateDetailHeroFocus(true);
+    }
+
+    private void DetailHero_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        AnimateDetailHeroFocus(false);
+    }
+
+    private void DetailHero_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (DetailEnterDesktopBtn.Visibility != Visibility.Visible || !DetailEnterDesktopBtn.IsEnabled) return;
+        // 点击“进入桌面”按钮本身时交给按钮自身的 Click 处理，避免重复触发
+        if (FindVisualAncestor<System.Windows.Controls.Button>(e.OriginalSource as DependencyObject) != null) return;
+        var dev = CurrentDevice(_detailDeviceId);
+        if (dev != null) DetailConnectDesktop(dev);
+    }
+
+    private static T? FindVisualAncestor<T>(DependencyObject? d) where T : DependencyObject
+    {
+        while (d != null)
+        {
+            if (d is T match) return match;
+            d = VisualTreeHelper.GetParent(d) ?? LogicalTreeHelper.GetParent(d);
+        }
+        return null;
+    }
+
+    private BlurEffect EnsureDetailHeroBlur()
+    {
+        if (DetailHeroWallpaper.Effect is BlurEffect blur)
+        {
+            if (blur.IsFrozen)
+            {
+                blur = blur.Clone();
+                DetailHeroWallpaper.Effect = blur;
+            }
+            return blur;
+        }
+        blur = new BlurEffect { Radius = 0, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
+        DetailHeroWallpaper.Effect = blur;
+        return blur;
+    }
+
+    private ScaleTransform EnsureDetailHeroScale()
+    {
+        if (DetailHeroWallpaper.RenderTransform is ScaleTransform scale)
+        {
+            if (scale.IsFrozen)
+            {
+                scale = scale.Clone();
+                DetailHeroWallpaper.RenderTransform = scale;
+            }
+            return scale;
+        }
+        scale = new ScaleTransform(1, 1);
+        DetailHeroWallpaper.RenderTransform = scale;
+        return scale;
+    }
+
+    private void AnimateDetailHeroFocus(bool focused)
+    {
+        var blur = EnsureDetailHeroBlur();
+        var scale = EnsureDetailHeroScale();
+        var duration = TimeSpan.FromMilliseconds(focused ? 110 : 140);
+        var ease = new CubicEase { EasingMode = focused ? EasingMode.EaseOut : EasingMode.EaseIn };
+        blur.BeginAnimation(
+            BlurEffect.RadiusProperty,
+            new DoubleAnimation(focused ? 10 : 0, duration) { EasingFunction = ease }
+        );
+        var scaleAnim = new DoubleAnimation(focused ? 1.04 : 1.0, duration) { EasingFunction = ease };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+    }
+
+    private void ResetDetailHeroFocus()
+    {
+        var blur = EnsureDetailHeroBlur();
+        var scale = EnsureDetailHeroScale();
+        blur.BeginAnimation(BlurEffect.RadiusProperty, null);
+        blur.Radius = 0;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        scale.ScaleX = 1;
+        scale.ScaleY = 1;
     }
 
     private void DetailShowRemoteWindowBtn_Click(object sender, RoutedEventArgs e)
@@ -2527,11 +2617,7 @@ public partial class MainWindow : Window
 
     private void UpdateMaxRestoreIcon()
     {
-        MaxRestoreIconPath.Data = Geometry.Parse(
-            WindowState == WindowState.Maximized
-                ? "M 2.5,0.5 H 9.5 V 7.5 M 0.5,2.5 H 7.5 V 9.5 H 0.5 Z"
-                : "M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z"
-        );
+        MaxRestoreIcon.Icon = WindowState == WindowState.Maximized ? "window-restore" : "window-maximize";
     }
 
     private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
@@ -2758,7 +2844,7 @@ public partial class MainWindow : Window
         if (_isDrawerCollapsed)
         {
             _isDrawerCollapsed = false;
-            DrawerCollapseBtn.Content = "▾";
+            DrawerCollapseIcon.Icon = "collapse-down";
             RebuildDrawerContents();
         }
     }
@@ -2768,7 +2854,7 @@ public partial class MainWindow : Window
         if (_isDrawerCollapsed && DrawerContentRow.ActualHeight > 56.0)
         {
             _isDrawerCollapsed = false;
-            DrawerCollapseBtn.Content = "▾";
+            DrawerCollapseIcon.Icon = "collapse-down";
             RebuildDrawerContents();
         }
     }
@@ -2785,7 +2871,7 @@ public partial class MainWindow : Window
         {
             _isDrawerCollapsed = true;
             DrawerContentRow.Height = new GridLength(42);
-            DrawerCollapseBtn.Content = "▴";
+            DrawerCollapseIcon.Icon = "collapse-up";
         }
         else
         {
@@ -2793,7 +2879,7 @@ public partial class MainWindow : Window
             double clamped = ClampDrawerHeight(finalH);
             _state.DrawerHeight = clamped;
             DrawerContentRow.Height = new GridLength(clamped);
-            DrawerCollapseBtn.Content = "▾";
+            DrawerCollapseIcon.Icon = "collapse-down";
         }
         RebuildDrawerContents();
     }
@@ -2808,7 +2894,7 @@ public partial class MainWindow : Window
         _state.DrawerHeight = 215.0;
         DevicesGridRow.Height = new GridLength(1, GridUnitType.Star);
         DrawerContentRow.Height = new GridLength(ClampDrawerHeight(215.0));
-        DrawerCollapseBtn.Content = "▾";
+        DrawerCollapseIcon.Icon = "collapse-down";
         RebuildDrawerContents();
         e.Handled = true;
     }
@@ -2964,23 +3050,23 @@ public partial class MainWindow : Window
         }
         _deviceNameFeedbackTimer.Stop();
 
-        string bgHex, borderHex, fgHex, glyph;
+        string bgHex, borderHex, fgHex, icon;
         switch (kind)
         {
             case DeviceNameFeedbackKind.Success:
-                bgHex = "#EAF7EF"; borderHex = "#BFE3CC"; fgHex = "#1E7E45"; glyph = "\uE73E";
+                bgHex = "#EAF7EF"; borderHex = "#BFE3CC"; fgHex = "#1E7E45"; icon = "success";
                 break;
             case DeviceNameFeedbackKind.Warning:
-                bgHex = "#FFF6E5"; borderHex = "#F3D7A6"; fgHex = "#B26A00"; glyph = "\uE7BA";
+                bgHex = "#FFF6E5"; borderHex = "#F3D7A6"; fgHex = "#B26A00"; icon = "warning";
                 break;
             default:
-                bgHex = "#FDECEC"; borderHex = "#F3C1C1"; fgHex = "#C0392B"; glyph = "\uE783";
+                bgHex = "#FDECEC"; borderHex = "#F3C1C1"; fgHex = "#C0392B"; icon = "alert";
                 break;
         }
         DeviceNameFeedbackBar.Background = BrushFromHex(bgHex);
         DeviceNameFeedbackBar.BorderBrush = BrushFromHex(borderHex);
         DeviceNameFeedbackIcon.Foreground = BrushFromHex(fgHex);
-        DeviceNameFeedbackIcon.Text = glyph;
+        DeviceNameFeedbackIcon.Icon = icon;
         DeviceNameFeedbackText.Foreground = BrushFromHex(fgHex);
         DeviceNameFeedbackText.Text = message;
         DeviceNameFeedbackBar.Visibility = Visibility.Visible;
@@ -3103,7 +3189,6 @@ public partial class MainWindow : Window
     private const string DiagCopyProxyRules = "proxy_rules";
     private const string DiagCopyProxyAi = "proxy_ai";
 
-    private static readonly System.Windows.Media.FontFamily DiagIconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     private static readonly System.Windows.Media.FontFamily DiagMonoFont = new("Consolas");
 
     private bool _diagWideLayout = true;
@@ -3305,7 +3390,7 @@ public partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
 
         var tileAccent = isSelected ? accent : (isConn ? green : secondary);
-        var tile = CreateDiagIconTile("\uE977", tileAccent, 32, 15, 8);
+        var tile = CreateDiagIconTile("globe", tileAccent, 32, 15, 8);
         tile.Background = isSelected ? DiagAlpha(36, accent.Color) : DiagAlpha(14, System.Windows.Media.Color.FromRgb(15, 23, 42));
         tile.VerticalAlignment = VerticalAlignment.Center;
         tile.Margin = new Thickness(0, 0, 10, 0);
@@ -3326,11 +3411,11 @@ public partial class MainWindow : Window
         });
         if (needsPw)
         {
-            titleRow.Children.Add(new TextBlock
+            titleRow.Children.Add(new DuotoneIcon
             {
-                Text = "\uE72E",
-                FontFamily = DiagIconFont,
-                FontSize = 10,
+                Icon = "lock",
+                Width = 13,
+                Height = 13,
                 Margin = new Thickness(5, 1, 0, 0),
                 Foreground = DiagBrush("WarnAmber"),
                 ToolTip = L10n.T("diag.need_pw_badge"),
@@ -3363,11 +3448,11 @@ public partial class MainWindow : Window
         FrameworkElement? slot = null;
         if (testing)
         {
-            slot = new TextBlock
+            slot = new DuotoneIcon
             {
-                Text = "\uE895",
-                FontFamily = DiagIconFont,
-                FontSize = 11,
+                Icon = "sync",
+                Width = 15,
+                Height = 15,
                 Foreground = accent,
                 ToolTip = DescribeDiagStage(_state.DiagStageKey)
             };
@@ -3426,7 +3511,7 @@ public partial class MainWindow : Window
 
         var tileAccent = isConn ? DiagBrush("OnlineGreen") : DiagBrush("AccentBrush");
         DiagHeaderIconBorder.Background = DiagAlpha(36, tileAccent.Color);
-        DiagHeaderIconText.Text = isConn ? "\uE945" : "\uE9D9";
+        DiagHeaderIconText.Icon = isConn ? "success" : "pulse";
         DiagHeaderIconText.Foreground = tileAccent;
 
         DiagSelectedAliasText.Text = dev.Alias;
@@ -3460,7 +3545,7 @@ public partial class MainWindow : Window
             _diagHeaderCopyPayload = () => LinkDiagnosisEvaluator.BuildCopyableReport(dev, report, liveSnap, evaluated);
             DiagHeaderCopyBtn.Visibility = Visibility.Visible;
             DiagHeaderCopyBtn.Content = CreateDiagButtonContent(
-                _diagCopiedKey == DiagCopyReport ? "\uE73E" : "\uE8C8",
+                _diagCopiedKey == DiagCopyReport ? "check" : "copy",
                 _diagCopiedKey == DiagCopyReport ? L10n.T("diag.copied_btn") : L10n.T("diag.copy_report_btn"));
         }
         else
@@ -3476,7 +3561,7 @@ public partial class MainWindow : Window
             DiagHeaderActionBtn.Visibility = Visibility.Visible;
             DiagHeaderActionBtn.Style = (Style)FindResource("SecondaryButtonStyle");
             DiagHeaderActionBtn.Padding = new Thickness(12, 7, 12, 7);
-            DiagHeaderActionBtn.Content = CreateDiagButtonContent("\uE71A", L10n.T("btn.cancel"));
+            DiagHeaderActionBtn.Content = CreateDiagButtonContent("close", L10n.T("btn.cancel"));
         }
         else if (!_state.DiagNeedsPasswordPrompt || hasTyped)
         {
@@ -3484,8 +3569,8 @@ public partial class MainWindow : Window
             DiagHeaderActionBtn.Style = (Style)FindResource("PrimaryButtonStyle");
             DiagHeaderActionBtn.Padding = new Thickness(14, 8, 14, 8);
             DiagHeaderActionBtn.Content = ctx == null
-                ? CreateDiagButtonContent("\uE768", L10n.T("diag.start_btn"))
-                : CreateDiagButtonContent("\uE72C", L10n.T("diag.retest_btn"));
+                ? CreateDiagButtonContent("play", L10n.T("diag.start_btn"))
+                : CreateDiagButtonContent("refresh", L10n.T("diag.retest_btn"));
         }
         else
         {
@@ -3638,11 +3723,11 @@ public partial class MainWindow : Window
 
         var labelCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var labelRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        labelRow.Children.Add(new TextBlock
+        labelRow.Children.Add(new DuotoneIcon
         {
-            Text = "\uE90F",
-            FontFamily = DiagIconFont,
-            FontSize = 12.5,
+            Icon = "settings",
+            Width = 17,
+            Height = 17,
             Foreground = DiagBrush("AccentBrush"),
             Margin = new Thickness(0, 1, 7, 0),
             VerticalAlignment = VerticalAlignment.Center
@@ -3675,9 +3760,9 @@ public partial class MainWindow : Window
             Orientation = System.Windows.Controls.Orientation.Horizontal,
             Margin = new Thickness(0, 10, -8, -8)
         };
-        presets.Children.Add(CreateDiagPresetButton("\uE7F4", L10n.T("diag.btn_lock_high"), evaluated.RecommendHighClarityPreset, StreamQualityModes.Locked));
-        presets.Children.Add(CreateDiagPresetButton("\uE945", L10n.T("diag.btn_smooth_anti_lag"), evaluated.RecommendSmoothPreset, 3));
-        presets.Children.Add(CreateDiagPresetButton("\uE713", L10n.T("diag.btn_auto_balanced"), false, 0));
+        presets.Children.Add(CreateDiagPresetButton("image", L10n.T("diag.btn_lock_high"), evaluated.RecommendHighClarityPreset, StreamQualityModes.Locked));
+        presets.Children.Add(CreateDiagPresetButton("bolt", L10n.T("diag.btn_smooth_anti_lag"), evaluated.RecommendSmoothPreset, 3));
+        presets.Children.Add(CreateDiagPresetButton("settings", L10n.T("diag.btn_auto_balanced"), false, 0));
 
         var sp = new StackPanel();
         sp.Children.Add(labelCol);
@@ -3744,11 +3829,11 @@ public partial class MainWindow : Window
 
         string glyph = item.Id switch
         {
-            "path" => "\uE71B",
-            "latency" => "\uE916",
-            "clarity" => "\uE7F4",
-            "device" => "\uE977",
-            _ => "\uE9D9"
+            "path" => "arrow-left-right",
+            "latency" => "history",
+            "clarity" => "image",
+            "device" => "globe",
+            _ => "pulse"
         };
         var tile = CreateDiagIconTile(glyph, accent, 28, 13, 8);
         tile.VerticalAlignment = VerticalAlignment.Center;
@@ -3829,11 +3914,11 @@ public partial class MainWindow : Window
         if (evaluated.ShowGuidesExpandedByDefault)
         {
             var header = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 10) };
-            header.Children.Add(new TextBlock
+            header.Children.Add(new DuotoneIcon
             {
-                Text = "\uE83D",
-                FontFamily = DiagIconFont,
-                FontSize = 13.5,
+                Icon = "lightbulb",
+                Width = 18,
+                Height = 18,
                 Foreground = DiagBrush("AccentBrush"),
                 Margin = new Thickness(0, 1, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center
@@ -3882,12 +3967,12 @@ public partial class MainWindow : Window
         var col = new StackPanel();
 
         var copyRouterAiBtn = CreateDiagGuideButton(
-            _diagCopiedKey == DiagCopyRouterAi ? "\uE73E" : "\uE8C8",
+            _diagCopiedKey == DiagCopyRouterAi ? "check" : "copy",
             _diagCopiedKey == DiagCopyRouterAi ? L10n.T("diag.copied_btn") : L10n.T("diag.btn_copy_router_ai"),
             primary: true);
         copyRouterAiBtn.Click += (_, _) =>
             CopyDiagText(LinkDiagnosisEvaluator.BuildRouterAiPrompt(report, evaluated), DiagCopyRouterAi);
-        col.Children.Add(BuildDiagGuideHeader("\uE701", accent, L10n.T("diag.router_card_title"), copyRouterAiBtn));
+        col.Children.Add(BuildDiagGuideHeader("diagram", accent, L10n.T("diag.router_card_title"), copyRouterAiBtn));
 
         var badgesWrap = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
         badgesWrap.Children.Add(CreateDiagEnvTag(evaluated.LocalEnvBadge, !report.LocalHasIpv6 || report.LocalNatType == "symmetric"));
@@ -3926,13 +4011,13 @@ public partial class MainWindow : Window
         var col = new StackPanel();
 
         var copyRulesBtn = CreateDiagGuideButton(
-            _diagCopiedKey == DiagCopyProxyRules ? "\uE73E" : "\uE8C8",
+            _diagCopiedKey == DiagCopyProxyRules ? "check" : "copy",
             _diagCopiedKey == DiagCopyProxyRules ? L10n.T("diag.copied_btn") : L10n.T("diag.btn_copy_proxy_rules"),
             primary: false);
         copyRulesBtn.Click += (_, _) => CopyDiagText(rulesSnippet, DiagCopyProxyRules);
 
         var copyProxyAiBtn = CreateDiagGuideButton(
-            _diagCopiedKey == DiagCopyProxyAi ? "\uE73E" : "\uE8C8",
+            _diagCopiedKey == DiagCopyProxyAi ? "check" : "copy",
             _diagCopiedKey == DiagCopyProxyAi ? L10n.T("diag.copied_btn") : L10n.T("diag.btn_copy_proxy_ai"),
             primary: true);
         copyProxyAiBtn.Click += (_, _) =>
@@ -3946,7 +4031,7 @@ public partial class MainWindow : Window
             );
             CopyDiagText(prompt, DiagCopyProxyAi);
         };
-        col.Children.Add(BuildDiagGuideHeader("\uE8AB", tint, L10n.T("diag.proxy_card_title"), copyRulesBtn, copyProxyAiBtn));
+        col.Children.Add(BuildDiagGuideHeader("server", tint, L10n.T("diag.proxy_card_title"), copyRulesBtn, copyProxyAiBtn));
 
         if (proxyActive)
         {
@@ -4108,11 +4193,11 @@ public partial class MainWindow : Window
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var icon = new TextBlock
+        var icon = new DuotoneIcon
         {
-            Text = "\uEA80",
-            FontFamily = DiagIconFont,
-            FontSize = 11,
+            Icon = "lightbulb",
+            Width = 15,
+            Height = 15,
             Foreground = tint,
             Margin = new Thickness(0, 2, 7, 0),
             VerticalAlignment = VerticalAlignment.Top
@@ -4235,7 +4320,7 @@ public partial class MainWindow : Window
         };
     }
 
-    private static Border CreateDiagIconTile(string glyph, SolidColorBrush accent, double size, double glyphSize, double radius)
+    private static Border CreateDiagIconTile(string iconName, SolidColorBrush accent, double size, double glyphSize, double radius)
     {
         return new Border
         {
@@ -4244,11 +4329,11 @@ public partial class MainWindow : Window
             CornerRadius = new CornerRadius(radius),
             Background = DiagAlpha(34, accent.Color),
             VerticalAlignment = VerticalAlignment.Top,
-            Child = new TextBlock
+            Child = new DuotoneIcon
             {
-                Text = glyph,
-                FontFamily = DiagIconFont,
-                FontSize = glyphSize,
+                Icon = iconName,
+                Width = glyphSize + 4,
+                Height = glyphSize + 4,
                 Foreground = accent,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
@@ -4256,14 +4341,14 @@ public partial class MainWindow : Window
         };
     }
 
-    private static StackPanel CreateDiagButtonContent(string glyph, string text)
+    private static StackPanel CreateDiagButtonContent(string iconName, string text)
     {
         var sp = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        sp.Children.Add(new TextBlock
+        sp.Children.Add(new DuotoneIcon
         {
-            Text = glyph,
-            FontFamily = DiagIconFont,
-            FontSize = 11,
+            Icon = iconName,
+            Width = 15,
+            Height = 15,
             Margin = new Thickness(0, 1, 6, 0),
             VerticalAlignment = VerticalAlignment.Center
         });
@@ -4290,20 +4375,20 @@ public partial class MainWindow : Window
 
     private static string DiagLevelGlyph(DiagHealthLevel level) => level switch
     {
-        DiagHealthLevel.Good => "\uE73E",
-        DiagHealthLevel.Warning => "\uE7BA",
-        _ => "\uE783"
+        DiagHealthLevel.Good => "success",
+        DiagHealthLevel.Warning => "warning",
+        _ => "alert"
     };
 
     private static Border CreateDiagEnvTag(string text, bool highlight)
     {
         var fg = highlight ? DiagRgb(180, 83, 9) : DiagRgb(21, 128, 61);
         var sp = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        sp.Children.Add(new TextBlock
+        sp.Children.Add(new DuotoneIcon
         {
-            Text = highlight ? "\uE7BA" : "\uE73E",
-            FontFamily = DiagIconFont,
-            FontSize = 9.5,
+            Icon = highlight ? "warning" : "success",
+            Width = 13,
+            Height = 13,
             Foreground = fg,
             Margin = new Thickness(0, 1, 5, 0),
             VerticalAlignment = VerticalAlignment.Center

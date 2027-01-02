@@ -143,18 +143,7 @@ public sealed class SoftwareUpdateDialog : Window
             ToolTip = L10n.T("btn.close"),
             Style = (Style)System.Windows.Application.Current.FindResource("WindowCloseBtnStyle")
         };
-        var closeCanvas = new Canvas { Width = 10, Height = 10 };
-        var closePath = new Path
-        {
-            Data = Geometry.Parse("M 0.5,0.5 L 9.5,9.5 M 9.5,0.5 L 0.5,9.5"),
-            StrokeThickness = 1.3
-        };
-        closePath.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground")
-        {
-            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(System.Windows.Controls.Button), 1)
-        });
-        closeCanvas.Children.Add(closePath);
-        _topCloseBtn.Content = closeCanvas;
+        _topCloseBtn.Content = new DuotoneIcon { Icon = "close", Width = 15, Height = 15 };
         _topCloseBtn.Click += (_, _) => { if (!_updater.IsInstalling) Close(); };
         Grid.SetColumn(_topCloseBtn, 1);
         topHeader.Children.Add(_topCloseBtn);

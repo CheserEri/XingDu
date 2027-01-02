@@ -401,7 +401,7 @@ public sealed class RemoteFsEntry
     public bool IsDir { get; init; }
     public ulong Size { get; init; }
     public ulong ModifiedMs { get; init; }
-    public string IconGlyph => IsDir ? "\uE8B7" : "\uE7C3";
+    public string IconName => IsDir ? "folder" : "file";
     public string SizeText => IsDir ? "—" : FormatSize(Size);
     public string ModifiedText => ModifiedMs > 0
         ? DateTimeOffset.FromUnixTimeMilliseconds((long)ModifiedMs).LocalDateTime.ToString("yyyy-MM-dd HH:mm")

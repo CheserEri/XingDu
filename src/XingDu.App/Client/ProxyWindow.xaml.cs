@@ -22,6 +22,7 @@ namespace XingDu.Client;
 
 using XingDu.Host;
 using XingDu.Shared;
+using XingDu.Views;
 
 /// <summary>
 /// Seamless Windows proxy window rendering a single remote application window, a floating popover (<c>kind=2</c>),
@@ -911,11 +912,11 @@ public partial class ProxyWindow : Window
     {
         if (MaximizeBtn == null) return;
         bool maximized = WindowState == WindowState.Maximized || _capsuleMaximizeSnapshot.HasValue;
-        MaximizeBtn.Content = maximized ? "\uE923" : "\uE922";
+        MaximizeIcon.Icon = maximized ? "window-restore" : "window-maximize";
         MaximizeBtn.ToolTip = L10n.T(maximized ? "proxy.restore_tip" : "proxy.maximize_tip");
         if (FullscreenBtn != null)
         {
-            FullscreenBtn.Content = maximized ? "\uE73F" : "\uE740";
+            FullscreenIcon.Icon = maximized ? "shrink" : "expand";
             FullscreenBtn.ToolTip = L10n.T(maximized ? "proxy.exit_fullscreen_tip" : "proxy.fullscreen_tip");
         }
     }
@@ -2493,17 +2494,13 @@ public partial class ProxyWindow : Window
             Grid.SetColumn(_detachedTitleText, 1);
             barGrid.Children.Add(_detachedTitleText);
 
-            var downChevron = new System.Windows.Shapes.Path
+            var downChevron = new DuotoneIcon
             {
-                Data = Geometry.Parse("M 1,2.5 L 5,6.5 L 9,2.5 M 1,6.5 L 5,10.5 L 9,6.5"),
-                Stroke = new SolidColorBrush(Color.FromRgb(0x4E, 0x59, 0x69)),
-                StrokeThickness = 1.6,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-                Width = 12,
-                Height = 13,
-                Stretch = Stretch.Uniform
+                Icon = "collapse-down",
+                Width = 17,
+                Height = 17,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x4E, 0x59, 0x69)),
+                VerticalAlignment = VerticalAlignment.Center
             };
             _detachedDockBtn = new WpfButton
             {
@@ -2609,6 +2606,37 @@ public partial class ProxyWindow : Window
             _detachedBarWindow.Show();
     }
 
+    private static DuotoneIcon CreateButtonIcon(string iconName, double size)
+    {
+        return new DuotoneIcon
+        {
+            Icon = iconName,
+            Width = size,
+            Height = size,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
+    private static StackPanel CreateLabeledButtonContent(string label, string? leadingIcon, bool trailingChevron)
+    {
+        var sp = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (leadingIcon != null)
+        {
+            var icon = CreateButtonIcon(leadingIcon, 17);
+            icon.Margin = new Thickness(0, 0, 4, 0);
+            sp.Children.Add(icon);
+        }
+        sp.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        if (trailingChevron)
+        {
+            var chevron = CreateButtonIcon("collapse-down", 13);
+            chevron.Margin = new Thickness(4, 1, 0, 0);
+            chevron.Opacity = 0.7;
+            sp.Children.Add(chevron);
+        }
+        return sp;
+    }
+
     private void SyncDetachedBarContent()
     {
         if (_detachedBarWindow == null) return;
@@ -2622,7 +2650,7 @@ public partial class ProxyWindow : Window
         }
         if (_detachedWinKeysBtn != null)
         {
-            _detachedWinKeysBtn.Content = $"⌨ {L10n.T("proxy.win_keys_btn")} ▾";
+            _detachedWinKeysBtn.Content = CreateLabeledButtonContent(L10n.T("proxy.win_keys_btn"), "keyboard", trailingChevron: true);
             _detachedWinKeysBtn.ToolTip = L10n.T("proxy.win_keys_tip");
             _detachedWinKeysBtn.Visibility = showWinKeys ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -2633,7 +2661,7 @@ public partial class ProxyWindow : Window
         if (_detachedQualityBtn != null)
         {
             string qLabel = QualityModeShortLabel(_qualityMode);
-            _detachedQualityBtn.Content = $"{qLabel} ▾";
+            _detachedQualityBtn.Content = CreateLabeledButtonContent(qLabel, null, trailingChevron: true);
             _detachedQualityBtn.Foreground = _qualityMode is 1 or StreamQualityModes.Locked or StreamQualityModes.LanUnlimited
                 ? new SolidColorBrush(Color.FromRgb(0x3A, 0x7B, 0xFC))
                 : new SolidColorBrush(Color.FromRgb(0x1D, 0x21, 0x29));
@@ -2643,7 +2671,7 @@ public partial class ProxyWindow : Window
             ApplyHostScreenButtonStyle(_detachedHostScreenBtn);
         if (_detachedMuteBtn != null)
         {
-            _detachedMuteBtn.Content = _isAudioMuted ? "🔇" : "🔊";
+            _detachedMuteBtn.Content = CreateButtonIcon(_isAudioMuted ? "volume-off" : "volume-high", 20);
             _detachedMuteBtn.Foreground = _isAudioMuted
                 ? new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C))
                 : new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
@@ -2825,7 +2853,7 @@ public partial class ProxyWindow : Window
     public void SetAudioMuted(bool muted)
     {
         _isAudioMuted = muted;
-        MuteAudioBtn.Content = muted ? "🔇" : "🔊";
+        MuteAudioIcon.Icon = muted ? "volume-off" : "volume-high";
         MuteAudioBtn.Foreground = muted
             ? new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C))
             : new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
@@ -2860,7 +2888,7 @@ public partial class ProxyWindow : Window
     private void UpdateQualityButtonVisuals()
     {
         string qLabel = QualityModeShortLabel(_qualityMode);
-        QualityBtn.Content = $"{qLabel} ▾";
+        QualityBtn.Content = CreateLabeledButtonContent(qLabel, null, trailingChevron: true);
         QualityBtn.Foreground = _qualityMode is 1 or StreamQualityModes.Locked or StreamQualityModes.LanUnlimited
             ? new SolidColorBrush(Color.FromRgb(0x3A, 0x7B, 0xFC))
             : new SolidColorBrush(Color.FromRgb(0x1D, 0x21, 0x29));
@@ -2936,30 +2964,27 @@ public partial class ProxyWindow : Window
             btn.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
 
+        btn.Content = CreateButtonIcon(_hostScreenPower.ScreenOffActive ? "moon" : "phone", 20);
         if (_hostScreenPower.ScreenOffActive)
         {
-            btn.Content = "🌙";
             btn.Opacity = 1.0;
             btn.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
             btn.ToolTip = L10n.T("proxy.phone_screen_wake_tip");
         }
         else if (!_hostScreenPower.PhysicalLan)
         {
-            btn.Content = "📱";
             btn.Opacity = 0.45;
             btn.Foreground = new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C));
             btn.ToolTip = L10n.T("proxy.phone_screen_off_lan_only_tip");
         }
         else if (!_hostScreenPower.AllowedByHost)
         {
-            btn.Content = "📱";
             btn.Opacity = 0.45;
             btn.Foreground = new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C));
             btn.ToolTip = L10n.T("proxy.phone_screen_off_disabled_host_tip");
         }
         else
         {
-            btn.Content = "📱";
             btn.Opacity = 1.0;
             btn.Foreground = new SolidColorBrush(Color.FromRgb(0x4E, 0x59, 0x69));
             btn.ToolTip = L10n.T("proxy.phone_screen_off_tip");
@@ -3184,7 +3209,7 @@ public partial class ProxyWindow : Window
     private WpfContextMenu CreateProxyMenu()
         => new()
         {
-            // ContextMenu 会继承 PlacementTarget 的字体（图标按钮为 Segoe Fluent Icons），显式指定中文字体避免菜单文字变方块
+            // ContextMenu 不继承窗口字体，显式指定中文字体避免菜单文字变方块
             FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
             Placement = WpfPlacementMode.Bottom,
             StaysOpen = false

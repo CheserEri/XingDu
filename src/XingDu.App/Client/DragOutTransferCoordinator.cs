@@ -19,6 +19,7 @@ using Orientation = System.Windows.Controls.Orientation;
 namespace XingDu.Client;
 
 using XingDu.Shared;
+using XingDu.Views;
 
 public sealed record DragOutItemDescriptor(string BlobId, string Filename, ulong TotalBytes);
 
@@ -1010,10 +1011,9 @@ internal sealed class DragTransferHudWindow : Window
             string bid = rec.BlobId;
             var cancelBtn = new Button
             {
-                Content = "✕",
+                Content = new DuotoneIcon { Icon = "close", Width = 14, Height = 14 },
                 Width = 22,
                 Height = 22,
-                FontSize = 10.5,
                 Foreground = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255)),
                 Background = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255)),
                 BorderThickness = new Thickness(0),

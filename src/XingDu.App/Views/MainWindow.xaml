@@ -120,8 +120,8 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <Grid Grid.Column="0" Width="28" HorizontalAlignment="Left">
-                                                <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Grid Grid.Column="0" Width="32" HorizontalAlignment="Left">
+                                                <views:DuotoneIcon Icon="all-devices" Width="26" Height="26" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             </Grid>
                                             <TextBlock Grid.Column="1" Text="{DynamicResource L_nav_all_devices}" Margin="10,0,0,0" FontSize="14" FontWeight="{TemplateBinding FontWeight}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
                                             <Border x:Name="DevicesCountPill" Grid.Column="2" CornerRadius="9" Padding="6,1" Background="#E1E7EA" Visibility="Collapsed" VerticalAlignment="Center">
@@ -146,8 +146,8 @@
 
                     <Button x:Name="NavRemoteBtn" Style="{StaticResource SidebarNavButtonStyle}" Click="NavRemoteBtn_Click" Margin="0,1">
                         <StackPanel Orientation="Horizontal">
-                            <Grid Width="28" HorizontalAlignment="Left">
-                                <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid Width="32" HorizontalAlignment="Left">
+                                <views:DuotoneIcon Icon="start-assist" Width="26" Height="26" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                             <TextBlock Text="{DynamicResource L_nav_start_assist}" Margin="10,0,0,0" FontSize="14" FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Button}}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
                         </StackPanel>
@@ -155,8 +155,8 @@
 
                     <Button x:Name="NavDevicePinBtn" Style="{StaticResource SidebarNavButtonStyle}" Click="NavDevicePinBtn_Click" Margin="0,1">
                         <StackPanel Orientation="Horizontal">
-                            <Grid Width="28" HorizontalAlignment="Left">
-                                <TextBlock Text="&#xE72E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid Width="32" HorizontalAlignment="Left">
+                                <views:DuotoneIcon Icon="lock" Width="26" Height="26" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                             <TextBlock Text="{DynamicResource L_nav_device_pin}" Margin="10,0,0,0" FontSize="14" FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Button}}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
                         </StackPanel>
@@ -164,8 +164,8 @@
 
                     <Button x:Name="NavFavoritesBtn" Style="{StaticResource SidebarNavButtonStyle}" Click="NavFavoritesBtn_Click" Margin="0,1">
                         <StackPanel Orientation="Horizontal">
-                            <Grid Width="28" HorizontalAlignment="Left">
-                                <TextBlock Text="&#xE734;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid Width="32" HorizontalAlignment="Left">
+                                <views:DuotoneIcon Icon="favorite" Width="26" Height="26" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                             <TextBlock Text="{DynamicResource L_nav_favorites}" Margin="10,0,0,0" FontSize="14" FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Button}}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
                         </StackPanel>
@@ -173,22 +173,12 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Bottom: Account + Settings -->
+            <!-- Bottom: Settings -->
             <StackPanel Grid.Row="2" Margin="10,6,10,10">
-                <Button x:Name="SidebarAccountBtn" Style="{StaticResource SidebarNavButtonStyle}" Click="SidebarAccountBtn_Click" Margin="0,1,0,0">
-                    <StackPanel Orientation="Horizontal">
-                        <Grid Width="28" HorizontalAlignment="Left">
-                            <TextBlock Text="&#xE77B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Grid>
-                        <TextBlock x:Name="SidebarAccountLabel" Text="{DynamicResource L_account_login_entry}" Margin="10,0,0,0" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="148" />
-                        <Ellipse x:Name="SidebarAccountDot" Width="7" Height="7" Fill="{StaticResource OnlineGreen}" Margin="6,0,0,0" Visibility="Collapsed" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-
                 <Button x:Name="NavSettingsBtn" Style="{StaticResource SidebarNavButtonStyle}" Click="NavSettingsBtn_Click" Margin="0,1,0,0">
                     <StackPanel Orientation="Horizontal">
-                        <Grid Width="28" HorizontalAlignment="Left">
-                            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Grid Width="32" HorizontalAlignment="Left">
+                            <views:DuotoneIcon Icon="settings" Width="20" Height="20" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Grid>
                         <TextBlock Text="{DynamicResource L_nav_settings}" Margin="10,0,0,0" FontSize="14" FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Button}}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
                     </StackPanel>
@@ -208,20 +198,22 @@
             <!-- Top Icon Bar -->
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="DraggableTopRegion_MouseLeftButtonDown">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <Button x:Name="SidebarAccountBtn" Style="{StaticResource TopAccountButtonStyle}" Click="SidebarAccountBtn_Click" Margin="0,0,4,0">
+                        <StackPanel Orientation="Horizontal">
+                            <views:DuotoneIcon Icon="user" Width="22" Height="22" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SidebarAccountLabel" Text="{DynamicResource L_account_login_entry}" Margin="7,0,0,0" FontSize="13.5" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="110" />
+                            <Ellipse x:Name="SidebarAccountDot" Width="7" Height="7" Fill="{StaticResource OnlineGreen}" Margin="6,0,0,0" Visibility="Collapsed" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Border Width="1" Height="18" Background="#E2E5EA" Margin="4,0,8,0" VerticalAlignment="Center" />
                     <Button Style="{StaticResource WindowCaptionBtnStyle}" Click="MinimizeWindow_Click" ToolTip="{DynamicResource L_win_minimize}">
-                        <Canvas Width="10" Height="10">
-                            <Path Data="M 0,5 H 10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
-                        </Canvas>
+                        <views:DuotoneIcon Icon="minus" Width="15" Height="15" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Button>
                     <Button x:Name="MaxRestoreBtn" Style="{StaticResource WindowCaptionBtnStyle}" Click="MaxRestoreWindow_Click" ToolTip="{DynamicResource L_win_max_restore}">
-                        <Canvas Width="10" Height="10">
-                            <Path x:Name="MaxRestoreIconPath" Data="M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
-                        </Canvas>
+                        <views:DuotoneIcon x:Name="MaxRestoreIcon" Icon="window-maximize" Width="15" Height="15" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Button>
                     <Button Style="{StaticResource WindowCloseBtnStyle}" Click="CloseWindow_Click" ToolTip="{DynamicResource L_win_close_tip}">
-                        <Canvas Width="10" Height="10">
-                            <Path Data="M 0.5,0.5 L 9.5,9.5 M 9.5,0.5 L 0.5,9.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.3" />
-                        </Canvas>
+                        <views:DuotoneIcon Icon="close" Width="15" Height="15" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -237,7 +229,7 @@
                 <ScrollViewer x:Name="PageDeviceDetail" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <Grid Margin="32,8,32,28">
                         <StackPanel x:Name="DetailEmptyPanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,90,0,0">
-                            <TextBlock Text="&#xE977;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="40" Foreground="{StaticResource TextPlaceholder}" HorizontalAlignment="Center" Margin="0,0,0,12" />
+                            <views:DuotoneIcon Icon="globe" Width="44" Height="44" Foreground="{StaticResource TextPlaceholder}" HorizontalAlignment="Center" Margin="0,0,0,12" />
                             <TextBlock Text="{DynamicResource L_detail_empty_title}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center" />
                             <TextBlock Text="{DynamicResource L_detail_empty_desc}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,6,0,0" />
                         </StackPanel>
@@ -252,11 +244,13 @@
                                     </StackPanel>
                                 </Border>
                                 <TextBlock x:Name="DetailDeviceName" Text="—" FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="440" />
-                                <Button x:Name="DetailMoreBtn" Content="&#xE712;" Margin="2,0,0,0" VerticalAlignment="Center" Style="{StaticResource UuIconButtonStyle}" Click="DetailMoreBtn_Click" ToolTip="{DynamicResource L_detail_act_more}" />
+                                <Button x:Name="DetailMoreBtn" Margin="2,0,0,0" VerticalAlignment="Center" Style="{StaticResource UuIconButtonStyle}" Click="DetailMoreBtn_Click" ToolTip="{DynamicResource L_detail_act_more}">
+                                    <views:DuotoneIcon Icon="more" Width="20" Height="20" />
+                                </Button>
                             </StackPanel>
 
                             <!-- Hero preview -->
-                            <Border x:Name="DetailHero" Height="300" CornerRadius="10,10,0,0" ClipToBounds="True" BorderBrush="{StaticResource CardBorder}" BorderThickness="1,1,1,0">
+                            <Border x:Name="DetailHero" Height="300" CornerRadius="10,10,0,0" ClipToBounds="True" BorderBrush="{StaticResource CardBorder}" BorderThickness="1,1,1,0" MouseEnter="DetailHero_MouseEnter" MouseLeave="DetailHero_MouseLeave" MouseLeftButtonUp="DetailHero_MouseLeftButtonUp">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                         <GradientStop Color="#ECF4FF" Offset="0" />
@@ -265,8 +259,15 @@
                                     </LinearGradientBrush>
                                 </Border.Background>
                                 <Grid>
-                                    <Image x:Name="DetailHeroWallpaper" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock x:Name="DetailHeroGlyph" Text="&#xE977;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="190" Foreground="#FFFFFF" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Image x:Name="DetailHeroWallpaper" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" RenderTransformOrigin="0.5,0.5">
+                                        <Image.RenderTransform>
+                                            <ScaleTransform ScaleX="1" ScaleY="1" />
+                                        </Image.RenderTransform>
+                                        <Image.Effect>
+                                            <BlurEffect Radius="0" KernelType="Gaussian" RenderingBias="Performance" />
+                                        </Image.Effect>
+                                    </Image>
+                                    <views:DuotoneIcon x:Name="DetailHeroGlyph" Icon="globe" Width="190" Height="190" Foreground="#FFFFFF" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     <Border x:Name="DetailHeroShade" Visibility="Collapsed" IsHitTestVisible="False">
                                         <Border.Background>
                                             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -277,10 +278,13 @@
                                         </Border.Background>
                                     </Border>
                                     <Border x:Name="DetailHeroConnectedDim" Background="#66000000" Visibility="Collapsed" IsHitTestVisible="False" />
-                                    <Button x:Name="DetailEnterDesktopBtn" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="14,8" Background="Transparent" BorderThickness="0" Style="{StaticResource SecondaryButtonStyle}" Click="DetailEnterDesktopBtn_Click">
+                                    <Button x:Name="DetailEnterDesktopBtn" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,42" Style="{StaticResource HeroEnterDesktopButtonStyle}" Click="DetailEnterDesktopBtn_Click">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock x:Name="DetailEnterDesktopBtnText" Text="{DynamicResource L_detail_enter_desktop}" FontSize="18" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                                            <TextBlock Text="&#xE72A;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="#FFFFFF" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                            <StackPanel.Effect>
+                                                <DropShadowEffect BlurRadius="7" ShadowDepth="0" Color="#000000" Opacity="0.38" />
+                                            </StackPanel.Effect>
+                                            <TextBlock x:Name="DetailEnterDesktopBtnText" Text="{DynamicResource L_detail_enter_desktop}" FontSize="20" FontWeight="Medium" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                                            <views:DuotoneIcon Icon="arrow-right" Width="24" Height="24" Foreground="#FFFFFF" Margin="9,0,0,0" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                     <StackPanel x:Name="DetailHeroNameStack" VerticalAlignment="Bottom" Margin="20,0,20,18">
@@ -292,12 +296,12 @@
                                     </StackPanel>
                                     <StackPanel x:Name="DetailHeroConnectedPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
                                         <Grid Width="68" Height="50" HorizontalAlignment="Center">
-                                            <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="44" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,8,0,0" />
-                                            <TextBlock Text="&#xE701;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-2,0,0" />
+                                            <views:DuotoneIcon Icon="device" Width="48" Height="48" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,8,0,0" />
+                                            <views:DuotoneIcon Icon="check" Width="22" Height="22" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-2,0,0" />
                                         </Grid>
                                         <TextBlock x:Name="DetailConnectedText" Text="{DynamicResource L_detail_connected_banner}" FontSize="14.5" Foreground="#FFFFFF" Opacity="0.92" HorizontalAlignment="Center" Margin="0,6,0,0" />
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0" Opacity="0.9" ToolTip="{DynamicResource L_detail_e2e_encrypted_tip}">
-                                            <TextBlock Text="&#xE72E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#D8F7EE" VerticalAlignment="Center" Margin="0,0,5,0" />
+                                            <views:DuotoneIcon Icon="lock" Width="15" Height="15" Foreground="#D8F7EE" VerticalAlignment="Center" Margin="0,0,5,0" />
                                             <TextBlock Text="{DynamicResource L_detail_e2e_encrypted}" FontSize="12" Foreground="#D8F7EE" VerticalAlignment="Center" />
                                         </StackPanel>
                                         <Button x:Name="DetailShowRemoteWindowBtn" HorizontalAlignment="Center" Margin="0,12,0,0" Padding="22,8" FontSize="14" Style="{StaticResource PrimaryButtonStyle}" Click="DetailShowRemoteWindowBtn_Click" Content="{DynamicResource L_detail_show_window}" />
@@ -321,34 +325,34 @@
                                     </Grid.ColumnDefinitions>
                                     <Button x:Name="DetailActFileBtn" Grid.Column="0" Style="{StaticResource UuDetailBarButtonStyle}" Click="DetailActFileBtn_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                            <views:DuotoneIcon Icon="file-transfer" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center" />
                                             <TextBlock Text="{DynamicResource L_detail_act_file}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                     <Border Grid.Column="1" Width="1" Height="22" Background="#E5E6EB" VerticalAlignment="Center" />
                                     <Button x:Name="DetailActViewBtn" Grid.Column="2" Style="{StaticResource UuDetailBarButtonStyle}" Click="DetailActViewBtn_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                            <views:DuotoneIcon Icon="watch-mode" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center" />
                                             <TextBlock Text="{DynamicResource L_detail_act_view}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                     <Border Grid.Column="3" Width="1" Height="22" Background="#E5E6EB" VerticalAlignment="Center" />
                                     <Button x:Name="DetailActRebootBtn" Grid.Column="4" Style="{StaticResource UuDetailBarButtonStyle}" Click="DetailActRebootBtn_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                            <views:DuotoneIcon Icon="refresh" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center" />
                                             <TextBlock Text="{DynamicResource L_detail_act_reboot}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                     <Border Grid.Column="5" Width="1" Height="22" Background="#E5E6EB" VerticalAlignment="Center" />
                                     <Button x:Name="DetailActShutdownBtn" Grid.Column="6" Style="{StaticResource UuDetailBarButtonStyle}" Click="DetailActShutdownBtn_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE7E8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                            <views:DuotoneIcon Icon="power" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center" />
                                             <TextBlock Text="{DynamicResource L_detail_act_shutdown}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                     <Border Grid.Column="7" Width="1" Height="22" Background="#E5E6EB" VerticalAlignment="Center" />
                                     <Button x:Name="DetailActMoreBtn" Grid.Column="8" Style="{StaticResource UuDetailBarButtonStyle}" Click="DetailActMoreBtn_Click" ToolTip="{DynamicResource L_detail_act_more}">
-                                        <TextBlock Text="&#xE8A9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                        <views:DuotoneIcon Icon="grid-more" Width="22" Height="22" VerticalAlignment="Center" HorizontalAlignment="Center" />
                                     </Button>
                                 </Grid>
                             </Border>
@@ -362,7 +366,7 @@
                                         <TextBlock x:Name="DetailQuickEmptyText" Text="{DynamicResource L_detail_quick_add_tip}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,0,0,10" />
                                         <Button x:Name="DetailQuickAddBtn" HorizontalAlignment="Center" Padding="18,8" Style="{StaticResource SecondaryButtonStyle}" Click="DetailActAppsBtn_Click" ToolTip="{DynamicResource L_detail_quick_add_tip}">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="+" FontSize="15" FontWeight="SemiBold" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                <views:DuotoneIcon Icon="plus" Width="17" Height="17" Margin="0,0,6,0" VerticalAlignment="Center" />
                                                 <TextBlock Text="{DynamicResource L_detail_quick_add}" FontSize="13.5" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
@@ -456,9 +460,6 @@
                                                        Foreground="{StaticResource TextPrimary}"
                                                        VerticalAlignment="Center" />
                                             <Button x:Name="CopyMyCodeBtn"
-                                                    Content="&#xE8C8;"
-                                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                    FontSize="13"
                                                     Width="28"
                                                     Height="28"
                                                     Padding="0"
@@ -469,7 +470,9 @@
                                                     Foreground="{StaticResource TextSecondary}"
                                                     Cursor="Hand"
                                                     ToolTip="{DynamicResource L_assist_copy_id_tip}"
-                                                    Click="CopyMyCodeBtn_Click" />
+                                                    Click="CopyMyCodeBtn_Click">
+                                                <views:DuotoneIcon Icon="copy" Width="18" Height="18" />
+                                            </Button>
                                         </StackPanel>
                                     </StackPanel>
 
@@ -511,7 +514,6 @@
                                                                   Style="{StaticResource RoundedTextBoxStyle}"
                                                                   views:UiAssist.Placeholder="{DynamicResource L_assist_partner_id_ph}" />
                                         <Button x:Name="QuickBookPickerBtn"
-                                                Content="&#xE8F1;"
                                                 Style="{StaticResource UuIconButtonStyle}"
                                                 Width="28"
                                                 Height="30"
@@ -520,7 +522,9 @@
                                                 Margin="0,0,2,0"
                                                 ToolTip="{DynamicResource L_home_pick_from_book}"
                                                 Visibility="Collapsed"
-                                                Click="QuickBookPickerBtn_Click" />
+                                                Click="QuickBookPickerBtn_Click">
+                                            <views:DuotoneIcon Icon="open-files" Width="18" Height="18" />
+                                        </Button>
                                     </Grid>
                                     <Button x:Name="QuickConnectAppsBtn"
                                             Content="{DynamicResource L_assist_connect}"
@@ -589,13 +593,14 @@
                                                  Visibility="Visible"
                                                  TextChanged="HostPinBox_TextChanged" />
                                         <Button x:Name="TogglePinEyeBtn"
-                                                Content="&#xE7B3;"
                                                 Style="{StaticResource UuIconButtonStyle}"
                                                 Width="28"
                                                 Height="28"
                                                 Margin="2,0,0,0"
                                                 ToolTip="{DynamicResource L_home_pin_eye_tip}"
-                                                Click="TogglePinEyeBtn_Click" />
+                                                Click="TogglePinEyeBtn_Click">
+                                            <views:DuotoneIcon x:Name="TogglePinEyeIcon" Icon="eye" Width="20" Height="20" />
+                                        </Button>
                                         <Border Width="1" Height="16" Background="#DDE1E6" Margin="4,0,6,0" />
                                         <Button x:Name="CustomPinBtn"
                                                 Content="{DynamicResource L_assist_pin_custom}"
@@ -660,7 +665,7 @@
                                 Padding="14,10"
                                 Margin="0,14,0,0">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <views:DuotoneIcon Icon="info" Width="17" Height="17" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <TextBlock Text="{DynamicResource L_all_account_sync_hint}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
                             </StackPanel>
                         </Border>
@@ -696,7 +701,7 @@
                                     VerticalAlignment="Center"
                                     HorizontalAlignment="Center"
                                     Visibility="Collapsed">
-                            <TextBlock Text="&#xE977;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="38" Foreground="{StaticResource TextPlaceholder}" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                            <views:DuotoneIcon Icon="globe" Width="42" Height="42" Foreground="{StaticResource TextPlaceholder}" HorizontalAlignment="Center" Margin="0,0,0,10" />
                             <TextBlock x:Name="EmptyDevicesTitle"
                                        Text="{DynamicResource L_dev_empty_title}"
                                        FontSize="16"
@@ -732,7 +737,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Border Grid.Column="0" Width="40" Height="40" CornerRadius="9" Background="{StaticResource IconTileBlueBg}" VerticalAlignment="Center" Margin="0,0,12,0">
-                                            <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Foreground="{StaticResource IconTileBlueFg}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <views:DuotoneIcon Icon="device" Width="22" Height="22" Foreground="{StaticResource IconTileBlueFg}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </Border>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal">
@@ -743,7 +748,7 @@
                                             </StackPanel>
                                             <TextBlock Text="{DynamicResource L_assist_title}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
                                         </StackPanel>
-                                        <TextBlock Grid.Column="3" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                        <views:DuotoneIcon Grid.Column="3" Icon="chevron-right" Width="15" Height="15" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
                                     </Grid>
                                 </Border>
 
@@ -822,11 +827,11 @@
 
                             <Button x:Name="DrawerCollapseBtn"
                                     Grid.Column="3"
-                                    Content="▾"
                                     Padding="8,4"
-                                    FontSize="11.5"
                                     Style="{StaticResource SecondaryButtonStyle}"
-                                    Click="DrawerCollapseBtn_Click" />
+                                    Click="DrawerCollapseBtn_Click">
+                                <views:DuotoneIcon x:Name="DrawerCollapseIcon" Icon="collapse-down" Width="15" Height="15" />
+                            </Button>
                         </Grid>
 
                         <Border Grid.Row="1" Background="{StaticResource DividerBrush}" />
@@ -875,12 +880,11 @@
                                 Background="{StaticResource AccentSoftBg}"
                                 HorizontalAlignment="Center"
                                 Margin="0,0,0,14">
-                            <TextBlock Text="&#xE9D9;"
-                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                       FontSize="30"
-                                       Foreground="{StaticResource AccentBrush}"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" />
+                            <views:DuotoneIcon Icon="pulse"
+                                               Width="36" Height="36"
+                                               Foreground="{StaticResource AccentBrush}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
                         </Border>
                         <TextBlock Text="{DynamicResource L_diag_empty_devices_title}"
                                    FontSize="16"
@@ -971,13 +975,12 @@
                                                 Background="{StaticResource AccentSoftBg}"
                                                 VerticalAlignment="Center"
                                                 Margin="0,0,12,0">
-                                            <TextBlock x:Name="DiagHeaderIconText"
-                                                       Text="&#xE9D9;"
-                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                       FontSize="18"
-                                                       Foreground="{StaticResource AccentBrush}"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
+                                            <views:DuotoneIcon x:Name="DiagHeaderIconText"
+                                                               Icon="pulse"
+                                                               Width="23" Height="23"
+                                                               Foreground="{StaticResource AccentBrush}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
                                         </Border>
                                         <StackPanel x:Name="DiagHeaderIdentityPanel" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
                                             <WrapPanel Orientation="Horizontal">
@@ -1068,12 +1071,11 @@
                                                 Background="{StaticResource WarnAmberSoft}"
                                                 VerticalAlignment="Top"
                                                 Margin="0,0,10,0">
-                                            <TextBlock Text="&#xE72E;"
-                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                       FontSize="13"
-                                                       Foreground="{StaticResource WarnAmber}"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
+                                            <views:DuotoneIcon Icon="lock"
+                                                               Width="17" Height="17"
+                                                               Foreground="{StaticResource WarnAmber}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
                                         </Border>
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{DynamicResource L_diag_pw_required_title}"
@@ -1170,12 +1172,11 @@
                                                 Background="{StaticResource AccentSoftBg}"
                                                 HorizontalAlignment="Center"
                                                 Margin="0,0,0,12">
-                                            <TextBlock Text="&#xE9D9;"
-                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                       FontSize="22"
-                                                       Foreground="{StaticResource AccentBrush}"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
+                                            <views:DuotoneIcon Icon="pulse"
+                                                               Width="28" Height="28"
+                                                               Foreground="{StaticResource AccentBrush}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
                                         </Border>
                                         <TextBlock Text="{DynamicResource L_diag_ready_title}"
                                                    FontSize="14.5"
@@ -1246,7 +1247,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE7F4;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="device" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <StackPanel Grid.Column="1" Margin="0,0,16,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{DynamicResource L_sec_device_name}" Style="{StaticResource SettingsRowTextStyle}" />
@@ -1277,11 +1278,11 @@
                                                 Padding="10,7"
                                                 Margin="0,10,0,0">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock x:Name="DeviceNameFeedbackIcon"
-                                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                           FontSize="13"
-                                                           VerticalAlignment="Center"
-                                                           Margin="0,0,7,0" />
+                                                <views:DuotoneIcon x:Name="DeviceNameFeedbackIcon"
+                                                                   Icon="success"
+                                                                   Width="17" Height="17"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,7,0" />
                                                 <TextBlock x:Name="DeviceNameFeedbackText"
                                                            FontSize="12"
                                                            TextWrapping="Wrap"
@@ -1301,7 +1302,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE7E8;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="play-square" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <TextBlock Grid.Column="1" Text="{DynamicResource L_sec_launch_at_startup}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
                                             <CheckBox x:Name="LaunchAtStartupCheck" Grid.Column="2" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="LaunchAtStartupCheck_Changed" Unchecked="LaunchAtStartupCheck_Changed" />
@@ -1314,7 +1315,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE708;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="coffee" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <TextBlock Grid.Column="1" Text="{DynamicResource L_sec_prevent_sleep}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
                                             <CheckBox x:Name="PreventSleepCheck" Grid.Column="2" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center" Checked="QualityCheck_Changed" Unchecked="QualityCheck_Changed" />
@@ -1327,7 +1328,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE7F4;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="floating-window" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <StackPanel Grid.Column="1" Margin="0,0,16,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{DynamicResource L_sec_show_tray_icon}" Style="{StaticResource SettingsRowTextStyle}" />
@@ -1342,7 +1343,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,12,12,12">
-                                                <TextBlock Text="&#xE7F4;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="shrink" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <StackPanel Grid.Column="1" Margin="0,12,16,12" VerticalAlignment="Center">
                                                 <TextBlock Text="{DynamicResource L_sec_minimize_to_tray}" Style="{StaticResource SettingsRowTextStyle}" />
@@ -1362,7 +1363,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                            <TextBlock Text="&#xE774;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                            <views:DuotoneIcon Icon="globe" Style="{StaticResource SettingsRowIconStyle}" />
                                         </Border>
                                         <TextBlock Grid.Column="1" Text="{DynamicResource L_lang_display_label}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
                                         <ComboBox x:Name="LanguageCombo" Grid.Column="2" Width="240" Height="32" VerticalAlignment="Center" SelectionChanged="LanguageCombo_SelectionChanged" />
@@ -1378,7 +1379,7 @@
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0" VerticalAlignment="Top">
-                                                <TextBlock Text="&#xE7F4;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="image" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="{DynamicResource L_settings_desktop_quality}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,0,8" />
@@ -1401,7 +1402,7 @@
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0" VerticalAlignment="Top">
-                                                <TextBlock Text="&#xE916;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="play" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="{DynamicResource L_settings_desktop_fps}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,0,8" />
@@ -1469,7 +1470,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE895;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="download-line" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <TextBlock Grid.Column="1" Text="{DynamicResource L_sec_update_policy_label}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
                                             <ComboBox x:Name="UpdatePolicyCombo" Grid.Column="2" Width="260" Height="32" VerticalAlignment="Center" SelectionChanged="UpdatePolicyCombo_SelectionChanged" />
@@ -1482,7 +1483,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE895;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="download-line" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <TextBlock Grid.Column="1" Text="{DynamicResource L_sec_update_channel_label}" Style="{StaticResource SettingsRowTextStyle}" Margin="0,0,16,0" />
                                             <ComboBox x:Name="UpdateChannelCombo" Grid.Column="2" Width="260" Height="32" VerticalAlignment="Center" SelectionChanged="UpdateChannelCombo_SelectionChanged" />
@@ -1585,7 +1586,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE72E;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="lock" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <TextBlock x:Name="AdminStatusText" Grid.Column="1" Text="{DynamicResource L_sec_env_uipi_std}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
                                             <Button x:Name="RelaunchAdminBtn" Grid.Column="2" Content="{DynamicResource L_sec_relaunch_admin_btn}" VerticalAlignment="Center" Padding="12,5" FontSize="11.5" Style="{StaticResource SecondaryButtonStyle}" Click="RelaunchAdminBtn_Click" />
@@ -1598,7 +1599,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource UuIconTileStyle}" Margin="0,0,12,0">
-                                                <TextBlock Text="&#xE713;" Style="{StaticResource SettingsRowIconGlyphStyle}" />
+                                                <views:DuotoneIcon Icon="settings" Style="{StaticResource SettingsRowIconStyle}" />
                                             </Border>
                                             <TextBlock x:Name="ServiceStatusText" Grid.Column="1" Text="{DynamicResource L_sec_env_svc_not_installed}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">

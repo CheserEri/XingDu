@@ -29,6 +29,9 @@
     <Resource Include="Resources\AppIcon.png" />
     <Resource Include="Resources\AppIcon.ico" />
     <Resource Include="Resources\BrandLogo.png" />
+    <EmbeddedResource Include="Resources\Icons\*.svg">
+      <LogicalName>XingDu.Resources.Icons.%(Filename).svg</LogicalName>
+    </EmbeddedResource>
     <None Include="Native\xingdu_media.dll" Link="xingdu_media.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
