@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XingDu.App", "XingDu.App\XingDu.App.csproj", "{8F0292F4-BFA3-4182-8A98-07696FE3622B}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XingDu.App.Tests", "..\tests\XingDu.App.Tests\XingDu.App.Tests.csproj", "{A10E9217-DABE-4D88-AFB6-BCBA4E0CD696}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -18,5 +20,9 @@ Global
 		{8F0292F4-BFA3-4182-8A98-07696FE3622B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8F0292F4-BFA3-4182-8A98-07696FE3622B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8F0292F4-BFA3-4182-8A98-07696FE3622B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A10E9217-DABE-4D88-AFB6-BCBA4E0CD696}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A10E9217-DABE-4D88-AFB6-BCBA4E0CD696}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A10E9217-DABE-4D88-AFB6-BCBA4E0CD696}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A10E9217-DABE-4D88-AFB6-BCBA4E0CD696}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

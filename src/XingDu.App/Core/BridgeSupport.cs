@@ -9,6 +9,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using XingDu.ProtocolV2;
 
 namespace XingDu.Shared;
 
@@ -17,6 +18,9 @@ internal static class BridgeWire
     public const byte KindControl = 1;
     public const byte KindVideo = 2;
     public const byte KindAudio = 3;
+    // v2 独立帧类型：不与 v1 的 KindControl JSON 混用；默认开关关闭时不会产生。
+    public const byte KindControlV2 = 4;
+    public const byte KindSignalingV2 = 5;
 
     public static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -33,6 +37,11 @@ internal static class BridgeWire
 
     public static byte[] ControlFrame(ControlEventMessage msg)
     {
+        if (ProtocolV2Feature.IsEnabled)
+        {
+            byte[]? v2 = ProtocolV2Codec.TryLegacyControlFrame(msg);
+            if (v2 != null) return v2;
+        }
         return Frame(KindControl, JsonSerializer.SerializeToUtf8Bytes(msg, JsonOpts));
     }
 

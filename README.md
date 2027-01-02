@@ -92,6 +92,14 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -SelfContained -SkipN
 - `dotnet publish` 输出到 `build\XingDu-Windows\`；
 - 使用 Inno Setup 6 生成 `build\XingDu-Windows-x64-Setup.exe`。
 
+### 协议 v2 兼容层开关（默认关闭）
+
+Windows WPF 端已内置协议 v2（Protobuf）编解码与 v1 互转层（T1.3），通过环境变量 `XINGDU_PROTOCOL_V2` 控制：
+
+- **未设置 / 默认值（或设为其他值）**：关闭。握手与控制帧完全沿用 v1 JSON 流程，线缆字节布局不变。
+- **设为 `1` / `true` / `yes`（不区分大小写）**：开启。握手使用 v2 `SignalingMessage`（帧类型 `KindSignalingV2`），控制消息使用 `ControlEnvelope`（帧类型 `KindControlV2`）；视频/音频帧格式不变。
+- 当前兼容层不做 v1↔v2 自动降级互通，**需通信双方同时开启该开关**才能建立 v2 会话；开关关闭（默认）时行为与旧版完全一致。
+
 ---
 
 ## 项目结构

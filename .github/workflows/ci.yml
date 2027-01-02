@@ -88,6 +88,9 @@ jobs:
           & powershell @scriptArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Golden protocol tests
+        run: dotnet test tests/XingDu.App.Tests/XingDu.App.Tests.csproj -c Release --no-restore --nologo
+
       - name: Record duration
         if: always()
         shell: pwsh

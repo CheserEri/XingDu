@@ -9,6 +9,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using XingDu.Host;
+using XingDu.ProtocolV2;
 
 namespace XingDu.Shared;
 
@@ -17,7 +18,7 @@ namespace XingDu.Shared;
 /// Hosts incoming sessions over TLS, dials remote hosts, advertises/browses LAN discovery and
 /// relays control, video, clipboard and notification messages. No native or third-party core is used.
 /// </summary>
-public sealed class XingDuBridge : IDisposable
+public sealed partial class XingDuBridge : IDisposable
 {
     private readonly object _sync = new();
     private readonly BridgeIdentity _identity;
@@ -511,6 +512,11 @@ public sealed class XingDuBridge : IDisposable
 
     private async Task HandleHostClientAsync(TransportConnection conn, CancellationToken hostCt)
     {
+        if (ProtocolV2Feature.IsEnabled)
+        {
+            await HandleHostClientV2Async(conn, hostCt).ConfigureAwait(false);
+            return;
+        }
         SslStream? ssl = null;
         PeerChannel? channel = null;
         string deviceId = "";
@@ -728,6 +734,10 @@ public sealed class XingDuBridge : IDisposable
                     {
                         DispatchHostControl(frame.AsSpan(1));
                     }
+                    else if (ProtocolV2Feature.IsEnabled && frame[0] == BridgeWire.KindControlV2)
+                    {
+                        DispatchHostV2Control(frame.AsSpan(1));
+                    }
                 }
             }
         }
@@ -850,6 +860,11 @@ public sealed class XingDuBridge : IDisposable
 
     private async Task RunClientConnectAsync(string target, ushort defaultPort, string pin)
     {
+        if (ProtocolV2Feature.IsEnabled)
+        {
+            await RunClientConnectV2Async(target, defaultPort, pin).ConfigureAwait(false);
+            return;
+        }
         TransportConnection? conn = null;
         SslStream? ssl = null;
         PeerChannel? channel = null;
@@ -1377,6 +1392,12 @@ public sealed class XingDuBridge : IDisposable
                 if (pkt != null) OnAudioFrame?.Invoke(pkt);
                 break;
             }
+            case BridgeWire.KindControlV2:
+            {
+                if (!ProtocolV2Feature.IsEnabled) break;
+                DispatchClientV2Control(frame.AsSpan(1));
+                break;
+            }
         }
     }
 
@@ -1479,7 +1500,7 @@ public sealed class XingDuBridge : IDisposable
         };
         var json = Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, BridgeWire.JsonOpts));
         lock (_sync) _cachedTopologyJson = json;
-        BroadcastFrame(BridgeWire.ControlFrameJson(json));
+        BroadcastFrame(BridgeWire.ControlFrame(msg));
     }
 
     public void SendAppList(IReadOnlyList<RemoteAppSummary> apps)
@@ -1492,7 +1513,7 @@ public sealed class XingDuBridge : IDisposable
         };
         var json = Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, BridgeWire.JsonOpts));
         lock (_sync) _cachedAppsJson = json;
-        BroadcastFrame(BridgeWire.ControlFrameJson(json));
+        BroadcastFrame(BridgeWire.ControlFrame(msg));
     }
 
     public void SendCursorUpdate(string kind)
@@ -1571,7 +1592,7 @@ public sealed class XingDuBridge : IDisposable
         };
         var json = Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, BridgeWire.JsonOpts));
         lock (_sync) _cachedScreenPowerJson = json;
-        BroadcastFrame(BridgeWire.ControlFrameJson(json));
+        BroadcastFrame(BridgeWire.ControlFrame(msg));
     }
 
     // ------------------------------------------------------------------
