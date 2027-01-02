@@ -63,7 +63,6 @@ public sealed class XingDuBridge : IDisposable
         {
             _wan.CoordUrl = "";
             _wan.RelayUrl = "";
-            _wan.RelayAuthToken = "";
             _wan.EnablePublicFallback = false;
         }
     }
@@ -106,7 +105,6 @@ public sealed class XingDuBridge : IDisposable
     {
         CoordUrl = c.CoordUrl,
         RelayUrl = c.RelayUrl,
-        RelayAuthToken = c.RelayAuthToken,
         EnablePublicFallback = c.EnablePublicFallback,
         AllowInsecureTls = c.AllowInsecureTls,
         AllowDirectInterface = c.AllowDirectInterface,
@@ -134,7 +132,6 @@ public sealed class XingDuBridge : IDisposable
         {
             _wan.CoordUrl = config.CoordUrl ?? "";
             _wan.RelayUrl = config.RelayUrl ?? "";
-            _wan.RelayAuthToken = config.RelayAuthToken ?? "";
             _wan.EnablePublicFallback = config.EnablePublicFallback;
             _wan.AllowInsecureTls = config.AllowInsecureTls;
             _wan.AllowDirectInterface = config.AllowDirectInterface;

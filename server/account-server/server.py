@@ -420,6 +420,11 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_json() or {}
         except Exception:
             body = {}
+        # T0.4: 静态中继令牌已废弃，票据只能凭账号会话 Bearer 在线短期签发
+        for legacy_key in ("relay_auth_token", "relay_token", "relay_secret"):
+            if legacy_key in body:
+                self.send_error_json(400, "legacy_token_disabled", "静态中继令牌已停用，请使用短期票据")
+                return
         role = str(body.get("role") or "").strip().lower()
         if role not in ("host", "client"):
             role = ""
@@ -783,7 +788,13 @@ def _udp_reply(sock, addr, text: str) -> None:
         pass
 
 
+_UDP_TICKET_RE = re.compile(r"^[0-9a-f]{48}$")
+
+
 def _udp_consume_ticket(ticket: str, role: str):
+    # T0.4: 只接受服务端签发格式（48 位小写 hex）的短期票据；旧静态令牌/任意字符串直接拒绝
+    if not isinstance(ticket, str) or not _UDP_TICKET_RE.fullmatch(ticket):
+        return None
     now = now_ms()
     with _udp_lock:
         rec = _udp_tickets.get(ticket)

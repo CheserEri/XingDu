@@ -105,7 +105,8 @@ public static class StreamNetworkTierExtensions
 
     public static string RouteLabel(this StreamNetworkTier tier, string? transport, uint rtt = 0)
     {
-        var label = transport switch {
+        var label = transport switch
+        {
             "tailscale_pending" => L10n.T("tail.pending"),
             "tailscale" => L10n.T(tier == StreamNetworkTier.WanDirect ? "tail.direct" : "tail.relay"),
             "iroh" when tier == StreamNetworkTier.WanDirect => L10n.T("tail.iroh"),
@@ -169,9 +170,6 @@ public sealed class WanConfigModel : IEquatable<WanConfigModel>
     [JsonPropertyName("relay_url")]
     public string RelayUrl { get; set; } = "";
 
-    [JsonPropertyName("relay_auth_token")]
-    public string? RelayAuthToken { get; set; } = "XingDu-public-relay-fair-use";
-
     [JsonPropertyName("enable_public_fallback")]
     public bool EnablePublicFallback { get; set; } = true;
 
@@ -192,7 +190,6 @@ public sealed class WanConfigModel : IEquatable<WanConfigModel>
         if (other is null) return false;
         return CoordUrl == other.CoordUrl &&
                RelayUrl == other.RelayUrl &&
-               (RelayAuthToken ?? "") == (other.RelayAuthToken ?? "") &&
                EnablePublicFallback == other.EnablePublicFallback &&
                AllowInsecureTls == other.AllowInsecureTls;
     }
@@ -206,7 +203,7 @@ public sealed class WanConfigModel : IEquatable<WanConfigModel>
 
     public override bool Equals(object? obj) => Equals(obj as WanConfigModel);
     public override int GetHashCode() =>
-        HashCode.Combine(CoordUrl, RelayUrl, RelayAuthToken ?? "", EnablePublicFallback, AllowInsecureTls, AllowDirectInterface, AllowCrossSubnetLan, LanOnly);
+        HashCode.Combine(CoordUrl, RelayUrl, EnablePublicFallback, AllowInsecureTls, AllowDirectInterface, AllowCrossSubnetLan, LanOnly);
 }
 
 public sealed class TrustedPeerModel

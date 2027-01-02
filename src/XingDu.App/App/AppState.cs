@@ -81,8 +81,6 @@ public sealed class DeviceNameSaveOutcome
 /// </summary>
 public sealed class AppState : ObservableBase, IDisposable
 {
-    public const string DefaultRelayToken = "XingDu-public-relay-fair-use";
-
     public XingDuBridge HostBridge { get; }
     public XingDuBridge ProbeBridge { get; }
     public XingDuBridge DiagBridge { get; }
@@ -898,13 +896,6 @@ public sealed class AppState : ObservableBase, IDisposable
         set => SetField(ref _wanRelayUrl, value);
     }
 
-    private string _wanRelayAuthToken = DefaultRelayToken;
-    public string WanRelayAuthToken
-    {
-        get => _wanRelayAuthToken;
-        set => SetField(ref _wanRelayAuthToken, value);
-    }
-
     private bool _wanEnablePublicFallback = true;
     public bool WanEnablePublicFallback
     {
@@ -1623,7 +1614,6 @@ public sealed class AppState : ObservableBase, IDisposable
     {
         CoordUrl = WanCoordUrl.Trim(),
         RelayUrl = WanRelayUrl.Trim(),
-        RelayAuthToken = WanRelayAuthToken.Trim(),
         EnablePublicFallback = WanEnablePublicFallback,
         AllowInsecureTls = WanAllowInsecureTls,
         AllowDirectInterface = WanAllowDirectInterface,
@@ -2213,7 +2203,6 @@ public sealed class AppState : ObservableBase, IDisposable
     {
         WanCoordUrl = cfg.CoordUrl;
         WanRelayUrl = cfg.RelayUrl;
-        WanRelayAuthToken = cfg.RelayAuthToken ?? "";
         WanEnablePublicFallback = cfg.EnablePublicFallback;
         WanAllowInsecureTls = cfg.AllowInsecureTls;
         WanAllowDirectInterface = cfg.AllowDirectInterface;

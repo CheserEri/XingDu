@@ -200,8 +200,12 @@ public static class ServiceHostConfigStore
             if (File.Exists(path))
             {
                 existed = true;
-                var loaded = JsonSerializer.Deserialize<ServiceHostConfigModel>(File.ReadAllText(path, Encoding.UTF8));
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                var loaded = JsonSerializer.Deserialize<ServiceHostConfigModel>(json);
                 if (loaded != null) cfg = loaded;
+                // T0.4: 旧版本落盘的已泄露静态中继令牌字段在重写配置时一并清除
+                if (json.Contains("\"relay_auth_token\"", StringComparison.Ordinal))
+                    needsSave = true;
             }
         }
         catch

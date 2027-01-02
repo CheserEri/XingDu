@@ -25,3 +25,5 @@ Thumbs.db
 *.obj
 *.lib
 *.exp
+__pycache__/
+*.pyc
