@@ -10,6 +10,7 @@
 - 步骤：Checkout（完整历史，`fetch-depth: 0`）→ Setup .NET 8 SDK → 缓存 NuGet 依赖 → 解析改动基准 → Restore → Build（Release，全量重建并落盘警告日志）→ 格式检查 + 分析器基线 → 记录耗时。
 - 依赖缓存：`actions/cache@v4` 缓存 `~/.nuget/packages`，key 按 `*.csproj`、`src/XingDu.sln`、`Directory.Packages.props`、`global.json`、`packages.lock.json` 哈希，随 `restore-keys` 回退。
 - 范围：只做还原、构建、格式检查、分析器门禁与耗时记录；不打包、不签名、不发布、不部署。
+- 工具链：`global.json` 固定 .NET SDK `8.0.425`（`rollForward: disable`），工作流 `setup-dotnet` 安装同版本，避免 Runner SDK 升级导致分析器规则集漂移。
 - 格式检查范围：按 PR 的 `base.sha` 或 push 的 `github.event.before`（首推回退 `HEAD~1`）取改动过的 `src/XingDu.App/**/*.cs`，调用 `scripts/csharp-quality.ps1 -BaseRef <base> -AnalyzerLog build/ci-build.log`，只对新改/新增的 `.cs` 跑 `dotnet format whitespace/style --verify-no-changes`。
 - 分析器门禁：解析构建日志中的 CA 警告，按“文件 + 规则”与 `scripts/csharp-analyzer-baseline.json` 比较；新增规则、同文件同规则数量增加或总数 > 258 即失败。
 - 换行约定：[`.gitattributes`](../.gitattributes) 固定 `*.cs` / `*.xaml` 等工作区为 CRLF，与 `.editorconfig` 一致，避免 Runner 上 checkout 换行不同导致 `ENDOFLINE` 误报。
@@ -32,7 +33,7 @@ gh api -X PUT repos/CheserEri/XingDu/branches/main/protection `
   -F "restrictions="
 ```
 
-> 当前仓库检查结果：`main` 尚未开启分支保护（`gh api repos/CheserEri/XingDu/branches/main/protection` 返回 404 `Branch not protected`），需推送本工作流后按上述步骤勾选。
+> 当前仓库状态：`main` 已于 2027-01-02 开启分支保护，要求必须通过 `Windows / C# build + format + analyzers`（`strict=true`）。
 
 ## 耗时记录
 
@@ -47,7 +48,16 @@ gh api -X PUT repos/CheserEri/XingDu/branches/main/protection `
 | 合计（改动不含 `.cs`，如文档/配置提交） | 35 s |
 | 合计（改动含 `.cs`） | 57–59 s |
 
-- GitHub 托管 Runner 的每次实际耗时由工作流末尾 `Record duration` 步骤自动写入该次运行的 Job Summary（格式：`CI 构建耗时（checkout → format/analyzer）：Ns`），首次在 GitHub 上运行后以该值为准并回填本节。
+- GitHub 托管 Runner 的每次实际耗时由工作流末尾 `Record duration` 步骤自动写入该次运行的 Job Summary（格式：`CI 构建耗时（checkout → format/analyzer）：Ns`）。
+
+### GitHub Actions 实际运行记录
+
+| 运行 | 提交 | 结果 | 总耗时 | 说明 |
+|---|---|---|---|---|
+| [53283030049](https://github.com/CheserEri/XingDu/actions/runs/53283030049) | `94bf1f0` | ✅ success | **71 s**（10:12:30→10:13:41 UTC） | 锁定 SDK 8.0.425 后首次全绿；步骤耗时：Setup .NET SDK 25 s、Restore 4 s、Build 22 s、Format+Analyzer 4 s、其余 checkout/缓存约 6 s |
+| 53282768122 | `5999244` | ❌ failure | 98 s | 旧工作流使用 `8.0.x`，Runner 预装 SDK 8.0.428 比基线生成环境 8.0.425 多出 3 条分析器警告（CA2027/CA1859×2）；格式检查与构建均通过。已通过 `global.json` + 工作流锁定 8.0.425 解决 |
+
+- 注意：Runner 预装了更新的 8.0.x SDK，仅 `setup-dotnet` 安装旧版还不够，必须由 `global.json`（`rollForward: disable`）强制选择 8.0.425，才能保证分析器规则集与基线一致。
 
 ## 本地复现红/绿
 
