@@ -1,4 +1,3 @@
-using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -21,9 +20,6 @@ using MessageBoxResult = System.Windows.MessageBoxResult;
 
 public partial class MainWindow : Window
 {
-    public const string GithubRepoUrl = "";
-    public static string SelfHostAiPrompt => L10n.T("net.selfhost_prompt");
-
     private const string FilterAll = "__all__";
     private const string FilterStarred = "__starred__";
     private const string FilterConnected = "__connected__";
@@ -36,7 +32,6 @@ public partial class MainWindow : Window
     private int _deviceNameSaveGeneration;
     private bool _suppressDeviceNameFeedbackClear;
     private System.Windows.Threading.DispatcherTimer? _deviceNameFeedbackTimer;
-    private bool _wanFormDirty;
     private string _selectedGroupFilter = FilterAll;
     private bool _isDrawerCollapsed;
     private bool _isDraggingDrawerSplitter;
@@ -115,9 +110,6 @@ public partial class MainWindow : Window
         };
         _syncingUi = true;
         InitializeComponent();
-        _state.Tailscale.Changed += RefreshTailscale;
-        Closed += (_, _) => _state.Tailscale.Changed -= RefreshTailscale;
-        RefreshTailscale();
         _syncingUi = false;
 
         try
@@ -135,8 +127,6 @@ public partial class MainWindow : Window
                 Icon = IconCompositor.BrandSquircleIcon;
             }
         }
-
-        DeployPromptText.Text = SelfHostAiPrompt;
 
         RebuildLocalizedCombos();
         SidebarVersionText.Text = AppVersion.Display;
@@ -183,7 +173,6 @@ public partial class MainWindow : Window
             _state.CommunityFeed.StartScheduledRefresh();
             ApplyDefaultLanding();
             SyncAllFromState();
-            RefreshLogsBox();
             if (!_state.IsAccountLoggedIn)
             {
                 Dispatcher.BeginInvoke(new Action(() =>
@@ -222,7 +211,6 @@ public partial class MainWindow : Window
                 RebuildKeyboardSettingsPage();
         }));
         SourceInitialized += (_, _) => InitBossHotkeyHook();
-        _state.LogEntries.CollectionChanged += OnLogEntriesChanged;
     }
 
     private void FitWindowToWorkArea(IntPtr hwnd)
@@ -255,11 +243,6 @@ public partial class MainWindow : Window
             foreach (var langOpt in Enum.GetValues<AppLanguage>())
                 LanguageCombo.Items.Add(langOpt.GetDisplayName());
             LanguageCombo.SelectedIndex = (int)_state.SelectedLanguage;
-
-            LogLevelCombo.Items.Clear();
-            foreach (var level in Enum.GetValues<XingDuLogLevel>())
-                LogLevelCombo.Items.Add(level.GetLabel());
-            LogLevelCombo.SelectedIndex = (int)_state.SelectedLogLevel;
 
             UpdatePolicyCombo.Items.Clear();
             foreach (var pol in Enum.GetValues<UpdateCheckPolicy>())
@@ -317,10 +300,8 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
-            DeployPromptText.Text = SelfHostAiPrompt;
             SettingsCurrentVerText.Text = L10n.F("upd.current_ver_full", AppVersion.Display);
             InvalidateDynamicSectionCaches();
-            RefreshTailscale();
             RebuildLocalizedCombos();
             SyncAllFromState();
         });
@@ -376,12 +357,10 @@ public partial class MainWindow : Window
             SettingsPanelKeyboard.Visibility = _state.SelectedTab == SidebarTab.SettingsKeyboard ? Visibility.Visible : Visibility.Collapsed;
             if (_state.SelectedTab == SidebarTab.SettingsKeyboard)
                 EnsureKeyboardSettingsPage();
-            PageNetworkLogs.Visibility = _state.SelectedTab == SidebarTab.NetworkLogs ? Visibility.Visible : Visibility.Collapsed;
 
             ApplySettingsTabStyle(SettingsTabGeneralBtn, _state.SelectedTab == SidebarTab.GeneralSettings);
             ApplySettingsTabStyle(SettingsTabSecurityBtn, _state.SelectedTab == SidebarTab.SecurityPermissions);
             ApplySettingsTabStyle(SettingsTabKeyboardBtn, _state.SelectedTab == SidebarTab.SettingsKeyboard);
-            ApplySettingsTabStyle(SettingsTabNetworkBtn, _state.SelectedTab == SidebarTab.NetworkLogs);
 
             // Update Devices Count Badge in Sidebar
             if (NavDevicesBtn.Template.FindName("DevicesCountPill", NavDevicesBtn) is Border countPill &&
@@ -408,9 +387,6 @@ public partial class MainWindow : Window
                 }
             }
 
-            TailService.Visibility = _state.Tailscale.Mode == TailMode.Plugin && _state.IsServiceModeActive
-                ? Visibility.Visible : Visibility.Collapsed;
-
             // Sidebar Account Entry
             SidebarAccountLabel.Text = _state.IsAccountLoggedIn
                 ? _state.AccountUsername
@@ -422,12 +398,6 @@ public partial class MainWindow : Window
             SidebarAccountBtn.ToolTip = _state.IsAccountLoggedIn
                 ? (string.IsNullOrWhiteSpace(_state.AccountErrorText) ? _state.AccountStatusText : _state.AccountErrorText)
                 : L10n.T("account.dialog_subtitle");
-
-            // Bottom Status Bar
-            BottomStatusDot.Fill = _state.IsAnyActive
-                ? (SolidColorBrush)FindResource("OnlineGreen")
-                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
-            BottomStatusText.Text = _state.StatusLog;
 
             // Local device name follows the user-configured name everywhere in the UI.
             string localName = _state.LocalDeviceName;
@@ -623,19 +593,6 @@ public partial class MainWindow : Window
             CheckUpdatesNowBtn.IsEnabled = !_state.Updater.IsChecking;
             UpdatePolicyCombo.SelectedIndex = (int)_state.Updater.Policy;
             UpdateChannelCombo.SelectedIndex = (int)_state.Updater.Channel;
-
-            // Network Page (preserve unsaved user edits across background state refreshes, #11)
-            if (!_wanFormDirty)
-            {
-                if (WanCoordBox.Text != _state.WanCoordUrl) WanCoordBox.Text = _state.WanCoordUrl;
-                if (WanRelayBox.Text != _state.WanRelayUrl) WanRelayBox.Text = _state.WanRelayUrl;
-                if (WanTokenBox.Text != _state.WanRelayAuthToken) WanTokenBox.Text = _state.WanRelayAuthToken;
-                WanFallbackCheck.IsChecked = _state.WanEnablePublicFallback;
-                WanInsecureCheck.IsChecked = _state.WanAllowInsecureTls;
-                WanDirectInterfaceCheck.IsChecked = _state.WanAllowDirectInterface;
-                WanCrossSubnetCheck.IsChecked = _state.WanAllowCrossSubnetLan;
-                WanLanOnlyCheck.IsChecked = _state.WanLanOnly;
-            }
         }
         finally
         {
@@ -2313,7 +2270,6 @@ public partial class MainWindow : Window
     private void SettingsTabGeneralBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.GeneralSettings;
     private void SettingsTabSecurityBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.SecurityPermissions;
     private void SettingsTabKeyboardBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.SettingsKeyboard;
-    private void SettingsTabNetworkBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.NetworkLogs;
 
     private void DeviceListLocalRow_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         => _state.SelectedTab = SidebarTab.RemoteHome;
@@ -2545,61 +2501,6 @@ public partial class MainWindow : Window
     private void RevokeAllTrustBtn_Click(object sender, RoutedEventArgs e) => _state.RevokeAllInboundTrust();
 
     // ========================================================================
-    // Logs Live Updating
-    // ========================================================================
-
-    private void OnLogEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (e.Action == NotifyCollectionChangedAction.Reset)
-        {
-            LogsListBox.Items.Clear();
-            return;
-        }
-        if (e.NewItems != null)
-        {
-            foreach (XingDuLogEntry entry in e.NewItems)
-            {
-                if (entry.Level >= _state.SelectedLogLevel)
-                {
-                    LogsListBox.Items.Add(CreateLogItem(entry));
-                    while (LogsListBox.Items.Count > 350)
-                        LogsListBox.Items.RemoveAt(0);
-                }
-            }
-            if (LogsListBox.Items.Count > 0)
-                LogsListBox.ScrollIntoView(LogsListBox.Items[^1]);
-        }
-    }
-
-    private void RefreshLogsBox()
-    {
-        LogsListBox.Items.Clear();
-        foreach (var entry in _state.LogEntries.Where(e => e.Level >= _state.SelectedLogLevel))
-        {
-            LogsListBox.Items.Add(CreateLogItem(entry));
-        }
-        if (LogsListBox.Items.Count > 0)
-            LogsListBox.ScrollIntoView(LogsListBox.Items[^1]);
-    }
-
-    private static ListBoxItem CreateLogItem(XingDuLogEntry entry)
-    {
-        var color = entry.Level switch
-        {
-            XingDuLogLevel.Error => System.Windows.Media.Color.FromRgb(248, 113, 113),
-            XingDuLogLevel.Warn  => System.Windows.Media.Color.FromRgb(251, 191, 36),
-            XingDuLogLevel.Debug => System.Windows.Media.Color.FromRgb(148, 163, 184),
-            _                    => System.Windows.Media.Color.FromRgb(226, 232, 240)
-        };
-        return new ListBoxItem
-        {
-            Content = entry.Formatted,
-            Foreground = new SolidColorBrush(color),
-            Padding = new Thickness(2, 1, 2, 1)
-        };
-    }
-
-    // ========================================================================
     // UI Event Handlers
     // ========================================================================
 
@@ -2678,7 +2579,6 @@ public partial class MainWindow : Window
         _state.SelectedTab = SidebarTab.LinkDiagnostics;
     }
     private void NavSecurityBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.SecurityPermissions;
-    private void NavNetworkBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.NetworkLogs;
     private void NavSettingsBtn_Click(object sender, RoutedEventArgs e) => _state.SelectedTab = SidebarTab.GeneralSettings;
 
     private void DisconnectAllBtn_Click(object sender, RoutedEventArgs e) => _state.DisconnectAllClientSessions();
@@ -3096,79 +2996,6 @@ public partial class MainWindow : Window
 
     private static SolidColorBrush BrushFromHex(string hex)
         => new((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
-
-    private void WanFormField_Changed(object sender, TextChangedEventArgs e)
-    {
-        if (!_syncingUi && IsInitialized)
-            _wanFormDirty = true;
-    }
-
-    private void WanFormCheck_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!_syncingUi && IsInitialized)
-            _wanFormDirty = true;
-    }
-
-    private void ResetPublicWanBtn_Click(object sender, RoutedEventArgs e)
-    {
-        // Switching servers must not change the user's saved routing consent.
-        _wanFormDirty = !_state.SaveWanSettings(new WanConfigModel
-        {
-            AllowDirectInterface = _state.WanAllowDirectInterface,
-            AllowCrossSubnetLan = _state.WanAllowCrossSubnetLan,
-            LanOnly = false
-        });
-        SyncAllFromState();
-    }
-
-    private void SaveWanBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _wanFormDirty = !_state.SaveWanSettings(new WanConfigModel
-        {
-            CoordUrl = WanCoordBox.Text.Trim(),
-            RelayUrl = WanRelayBox.Text.Trim(),
-            RelayAuthToken = WanTokenBox.Text.Trim(),
-            EnablePublicFallback = WanFallbackCheck.IsChecked == true,
-            AllowInsecureTls = WanInsecureCheck.IsChecked == true,
-            AllowDirectInterface = WanDirectInterfaceCheck.IsChecked == true,
-            AllowCrossSubnetLan = WanCrossSubnetCheck.IsChecked == true,
-            LanOnly = WanLanOnlyCheck.IsChecked == true
-        });
-        SyncAllFromState();
-    }
-
-    private void CopyDeployPromptOnlyBtn_Click(object sender, RoutedEventArgs e) => CopyDeployPrompt(openGithub: false);
-    private void CopyDeployPromptOpenGithubBtn_Click(object sender, RoutedEventArgs e) => CopyDeployPrompt(openGithub: true);
-
-    private void CopyDeployPrompt(bool openGithub)
-    {
-        _state.CopyTextWithoutSyncEcho(
-            SelfHostAiPrompt,
-            openGithub ? L10n.T("net.log_copied_gh") : L10n.T("net.log_copied_only")
-        );
-        CopiedPromptBadge.Visibility = Visibility.Visible;
-        if (openGithub)
-        {
-            try { Process.Start(new ProcessStartInfo(GithubRepoUrl) { UseShellExecute = true }); } catch { }
-        }
-        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            CopiedPromptBadge.Visibility = Visibility.Collapsed;
-        };
-        timer.Start();
-    }
-
-    private void LogLevelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_syncingUi || !IsInitialized) return;
-        if (LogLevelCombo.SelectedIndex >= 0)
-        {
-            _state.SelectedLogLevel = (XingDuLogLevel)LogLevelCombo.SelectedIndex;
-            RefreshLogsBox();
-        }
-    }
 
     private void ShowSoftwareUpdateDialog()
     {
@@ -4126,19 +3953,6 @@ public partial class MainWindow : Window
             var badgeRow = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
             badgeRow.Children.Add(CreateDiagEnvTag(L10n.F("diag.proxy_detected_badge", evaluated.ActiveProxyBadge), true));
             col.Children.Add(badgeRow);
-        }
-
-        if (!report.IsTailscale && report.LocalTunDetected && (!report.Ok || report.LinkMode == "wan_relay") && !_state.WanAllowDirectInterface)
-        {
-            var settings = CreateDiagGuideButton("\uE713", L10n.T("diag.open_direct_interface"), primary: true);
-            settings.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
-            settings.Margin = new Thickness(0, 10, 0, 0);
-            settings.Click += (_, _) =>
-            {
-                _state.SelectedTab = SidebarTab.NetworkLogs;
-                Dispatcher.BeginInvoke(() => WanDirectInterfaceCheck.Focus());
-            };
-            col.Children.Add(settings);
         }
 
         col.Children.Add(new TextBlock
