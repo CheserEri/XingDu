@@ -132,6 +132,11 @@ internal static class LegacySignalingTranslator
         {
             return false;
         }
+        catch (InvalidOperationException)
+        {
+            // JsonDocument 惰性转码字符串：非法 UTF-8 字节在 GetString() 阶段抛 InvalidOperationException。
+            return false;
+        }
     }
 
     public static bool TryBuildLegacyAuthJson(SignalingMessage? message, out string? json)

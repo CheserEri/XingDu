@@ -144,5 +144,10 @@ internal static class ProtocolV2Codec
         {
             return false;
         }
+        catch (IndexOutOfRangeException)
+        {
+            // Google.Protobuf 慢路径 varint 解析在畸形截断字节下会抛 IndexOutOfRangeException。
+            return false;
+        }
     }
 }

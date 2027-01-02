@@ -81,6 +81,23 @@ public class ProtocolRobustnessTests
     }
 
     [Fact]
+    public void 畸形Protobuf_慢路径截断varint越界异常被捕获拒绝()
+    {
+        byte[] repro = Convert.FromHexString("0affffffff071801350000f0443d0000874442074465736b746f700a2908e88c281080feffff071802250000f0422d0000a04235000020443d0000c84342074e6f7465706164");
+        Assert.False(ProtocolV2Codec.TryDecodeControl(repro, out ControlEnvelope? env, out ProtocolRejectReason reason));
+        Assert.Null(env);
+        Assert.Equal(ProtocolRejectReason.MalformedWire, reason);
+    }
+
+    [Fact]
+    public void 畸形认证JSON_字符串内非法UTF8在惰性转码阶段被安全拒绝()
+    {
+        byte[] repro = Convert.FromHexString("7B2274223A226175A0FF7468222C226465766963655F63657274223A222121216E6F742D626173653634212121227D");
+        Assert.False(LegacySignalingTranslator.TryParseLegacyAuthJson(repro, out SignalingMessage? msg));
+        Assert.Null(msg);
+    }
+
+    [Fact]
     public void 结构预算_集合数量与字段大小超限拒绝()
     {
         var bigTopology = new ControlEnvelope

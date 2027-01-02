@@ -20,4 +20,8 @@
     <ProjectReference Include="..\..\src\XingDu.App\XingDu.App.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="FuzzSeeds\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

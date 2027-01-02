@@ -88,8 +88,11 @@ jobs:
           & powershell @scriptArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Golden protocol tests
+      - name: Golden protocol + fuzz corpus regression tests
         run: dotnet test tests/XingDu.App.Tests/XingDu.App.Tests.csproj -c Release --no-restore --nologo
+
+      - name: Protocol fuzz (bounded quick run)
+        run: dotnet run --project tests/XingDu.FuzzRunner/XingDu.FuzzRunner.csproj -c Release -- --seed 20270102 --iterations 100000 --max-seconds 30 --corpus tests/XingDu.App.Tests/FuzzSeeds
 
       - name: Record duration
         if: always()
