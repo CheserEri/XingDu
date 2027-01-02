@@ -9,6 +9,7 @@
 - 最新版本：[Releases](https://github.com/CheserEri/XingDu/releases)（当前 **v0.14.6**）
 - 问题反馈：[Issues](https://github.com/CheserEri/XingDu/issues)
 - 许可证：[MIT](LICENSE)
+- 架构与规范：[docs/architecture.md](docs/architecture.md) · 协作规则：[AGENTS.md](AGENTS.md)
 
 ---
 
@@ -113,7 +114,8 @@ XingDu/
 ├─ server/
 │  ├─ account-server/           # Python 账号服务 + TLS 信令 broker + UDP 中继（stdlib）
 │  └─ cloudflare-account/       # Cloudflare Workers 版账号服务（备选实现）
-├─ docs/                        # 设计文档（跨网传输 / 文件传输）
+├─ docs/                        # 架构文档（architecture.md）、基线（baseline.md）、冒烟清单（smoke-checklist.md）与设计文档（跨网传输 / 文件传输 / 令牌轮换）
+├─ AGENTS.md                    # 全端规则（地图 / 工作方式 / 禁止清单 / 完成定义）
 ├─ VERSION                      # 版本号（与 csproj / iss / manifest / AppUpdater / 界面同步）
 └─ LICENSE                      # MIT
 ```
