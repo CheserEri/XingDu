@@ -45,6 +45,8 @@ public sealed class XingDuBridge : IDisposable
     // Client state
     private PeerChannel? _client;
     private string _activePeerId = "";
+    // 上次成功连接的传输路线缓存（key=9位设备码）：命中后跳过多余探测，缩短二次连接时间
+    private readonly Dictionary<string, CachedDialRoute> _dialRoutes = new(StringComparer.Ordinal);
 
     public Action<ControlEventMessage>? OnControlEvent { get; set; }
     public Action<EncodedVideoPacket>? OnVideoFrame { get; set; }
@@ -1053,13 +1055,28 @@ public sealed class XingDuBridge : IDisposable
         bool isCode = digits.Length == 9 && raw.All(c => char.IsDigit(c) || char.IsWhiteSpace(c) || c == '-');
         if (isCode)
         {
+            // 路线缓存：上次成功连接的传输路径直接复用，跳过局域网发现等待与已知不可达的公网直连探测
+            var cached = GetCachedDialRoute(digits);
+            if (cached != null)
+            {
+                var fast = await TryConnectCachedRouteAsync(cached, digits, port, ct).ConfigureAwait(false);
+                if (fast != null)
+                {
+                    XingDuLogger.Shared.Info("RV", $"route cache hit kind={cached.Kind} code={digits}");
+                    return fast;
+                }
+                RemoveCachedDialRoute(digits);
+                XingDuLogger.Shared.Info("RV", $"route cache invalid kind={cached.Kind} code={digits}, fallback to full flow");
+            }
             BridgeDiscovery.EnsureListener();
             for (int attempt = 0; attempt < 12; attempt++)
             {
                 var peer = BridgeDiscovery.LookupByCode(digits);
                 if (peer != null && IPAddress.TryParse(peer.PreferredIp, out var peerIp))
                 {
-                    var lanTcp = await ConnectTcpAsync(peerIp, peer.Port == 0 ? port : peer.Port, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+                    int peerPort = peer.Port == 0 ? port : peer.Port;
+                    var lanTcp = await ConnectTcpAsync(peerIp, peerPort, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+                    CacheDialRoute(digits, "lan", peerIp.ToString(), peerPort);
                     return TransportConnection.ForTcp(lanTcp, "lan", "lan");
                 }
                 if (attempt < 11) await Task.Delay(250, ct).ConfigureAwait(false);
@@ -1073,6 +1090,137 @@ public sealed class XingDuBridge : IDisposable
         return IsLanAddress(resolved.Ip)
             ? TransportConnection.ForTcp(tcp, "lan", "lan")
             : TransportConnection.ForTcp(tcp, "wan_direct", "tcp");
+    }
+
+    private sealed class CachedDialRoute
+    {
+        public string Kind { get; init; } = "";
+        public string Host { get; init; } = "";
+        public int Port { get; init; }
+    }
+
+    private CachedDialRoute? GetCachedDialRoute(string digits)
+    {
+        lock (_sync)
+            return _dialRoutes.TryGetValue(digits, out var route) ? route : null;
+    }
+
+    private void CacheDialRoute(string digits, string kind, string host = "", int port = 0)
+    {
+        lock (_sync)
+            _dialRoutes[digits] = new CachedDialRoute { Kind = kind, Host = host, Port = port };
+        XingDuLogger.Shared.Info("RV", $"route cache saved kind={kind} code={digits} endpoint={host}:{port}");
+    }
+
+    private void RemoveCachedDialRoute(string digits)
+    {
+        lock (_sync)
+            _dialRoutes.Remove(digits);
+    }
+
+    /// <summary>
+    /// 命中路线缓存时的快速重连：只做上一次成功路径，并且对易变地址（局域网 IP / 公网端口映射）
+    /// 先校验最新地址再拨号；失败返回 null 由上层回退到完整发现流程并重新学习路线。
+    /// </summary>
+    private async Task<TransportConnection?> TryConnectCachedRouteAsync(CachedDialRoute route, string digits, ushort defaultPort, CancellationToken ct)
+    {
+        try
+        {
+            switch (route.Kind)
+            {
+                case "lan":
+                {
+                    // 局域网 IP 可能随 DHCP 变化：以发现表中的最新公告为准
+                    BridgeDiscovery.EnsureListener();
+                    var peer = BridgeDiscovery.LookupByCode(digits);
+                    if (peer == null || !IPAddress.TryParse(peer.PreferredIp, out var peerIp)) return null;
+                    int peerPort = peer.Port == 0 ? defaultPort : peer.Port;
+                    var lanTcp = await ConnectTcpAsync(peerIp, peerPort, TimeSpan.FromSeconds(1.5), ct).ConfigureAwait(false);
+                    return TransportConnection.ForTcp(lanTcp, "lan", "lan");
+                }
+                case "wan_direct_tcp":
+                {
+                    // 公网端点可能随端口映射/宽带重拨变化：先与账号服务核对端点一致再直连
+                    string serverUrl, token;
+                    lock (_sync)
+                    {
+                        serverUrl = _accountServerUrl;
+                        token = _accountToken;
+                    }
+                    if (string.IsNullOrWhiteSpace(serverUrl) || string.IsNullOrWhiteSpace(token)) return null;
+                    var devices = await new AccountApiClient().GetDevicesAsync(serverUrl, token).ConfigureAwait(false);
+                    if (!devices.Ok) return null;
+                    var match = devices.Devices.FirstOrDefault(d =>
+                        new string((d.DeviceCode ?? "").Where(char.IsDigit).ToArray()) == digits);
+                    if (match == null || !match.Online) return null;
+                    if (!string.Equals(match.WanIp, route.Host, StringComparison.OrdinalIgnoreCase) || match.LanPort != route.Port) return null;
+                    if (!IPAddress.TryParse(match.WanIp, out var wanIp)) return null;
+                    var direct = await ConnectTcpAsync(wanIp, match.LanPort, TimeSpan.FromSeconds(1.5), ct).ConfigureAwait(false);
+                    return TransportConnection.ForTcp(direct, "wan_direct", "tcp");
+                }
+                case "udp":
+                {
+                    // 可靠 UDP 每次都会向信令服务器重新查询对端最新端点，天然适配 NAT 变化
+                    return await TryConnectUdpAsync(digits, ct).ConfigureAwait(false);
+                }
+                case "punch":
+                {
+                    string serverUrl, token;
+                    lock (_sync)
+                    {
+                        serverUrl = _accountServerUrl;
+                        token = _accountToken;
+                    }
+                    if (string.IsNullOrWhiteSpace(serverUrl) || string.IsNullOrWhiteSpace(token)) return null;
+                    string? brokerHost = RendezvousPunch.ResolveBrokerHost(serverUrl);
+                    if (string.IsNullOrEmpty(brokerHost)) return null;
+                    var punched = await RendezvousPunch.ClientPunchAsync(
+                            brokerHost!, RendezvousPunch.DefaultPort, token, digits, ct,
+                            msg => XingDuLogger.Shared.Info("RV", msg))
+                        .ConfigureAwait(false);
+                    if (punched == null) return null;
+                    return TransportConnection.ForTcp(punched, "wan_direct", "tcp");
+                }
+                default:
+                    return null;
+            }
+        }
+        catch (Exception ex)
+        {
+            XingDuLogger.Shared.Info("RV", $"route cache dial failed kind={route.Kind}: {ex.Message}");
+            return null;
+        }
+    }
+
+    private async Task<TransportConnection?> TryConnectUdpAsync(string digits, CancellationToken ct)
+    {
+        string serverUrl, token;
+        lock (_sync)
+        {
+            serverUrl = _accountServerUrl;
+            token = _accountToken;
+        }
+        if (string.IsNullOrWhiteSpace(serverUrl) || string.IsNullOrWhiteSpace(token)) return null;
+        try
+        {
+            var udp = await UdpCrossNet.ClientConnectAsync(
+                    serverUrl, token, digits,
+                    () => { lock (_sync) return _accountToken; },
+                    msg => XingDuLogger.Shared.Info("RV", msg), ct)
+                .ConfigureAwait(false);
+            if (udp != null)
+            {
+                XingDuLogger.Shared.Info("RV", $"udp path ok mode={udp.LinkMode} transport={udp.LinkTransport} remote={udp.RemoteEndpoint}");
+                if (udp.LinkTransport == "relay")
+                    XingDuLogger.Shared.Info("RELAY", $"client mode=relay limit=4000kbps max_long_edge=1280 max_fps=30 remote={udp.RemoteEndpoint}");
+                return udp;
+            }
+        }
+        catch (Exception ex)
+        {
+            XingDuLogger.Shared.Info("RV", "udp path error: " + ex.Message);
+        }
+        return null;
     }
 
     private static async Task<TcpClient> ConnectTcpAsync(IPAddress ip, int port, TimeSpan timeout, CancellationToken ct)
@@ -1129,6 +1277,7 @@ public sealed class XingDuBridge : IDisposable
             {
                 var direct = await ConnectTcpAsync(wanIp, match.LanPort, TimeSpan.FromSeconds(2.5), ct).ConfigureAwait(false);
                 XingDuLogger.Shared.Info("RV", $"direct dial ok {match.WanIp}:{match.LanPort}");
+                CacheDialRoute(digits, "wan_direct_tcp", match.WanIp, match.LanPort);
                 return TransportConnection.ForTcp(direct, "wan_direct", "tcp");
             }
             catch (Exception ex)
@@ -1138,24 +1287,11 @@ public sealed class XingDuBridge : IDisposable
         }
 
         // 跨网主路径：可靠 UDP 打洞直连，打洞失败自动切换服务器中继兜底（同一 UDP 通道）。
-        try
+        var udp = await TryConnectUdpAsync(digits, ct).ConfigureAwait(false);
+        if (udp != null)
         {
-            var udp = await UdpCrossNet.ClientConnectAsync(
-                    serverUrl, token, digits,
-                    () => { lock (_sync) return _accountToken; },
-                    msg => XingDuLogger.Shared.Info("RV", msg), ct)
-                .ConfigureAwait(false);
-            if (udp != null)
-            {
-                XingDuLogger.Shared.Info("RV", $"udp path ok mode={udp.LinkMode} transport={udp.LinkTransport} remote={udp.RemoteEndpoint}");
-                if (udp.LinkTransport == "relay")
-                    XingDuLogger.Shared.Info("RELAY", $"client mode=relay limit=4000kbps max_long_edge=1280 max_fps=30 remote={udp.RemoteEndpoint}");
-                return udp;
-            }
-        }
-        catch (Exception ex)
-        {
-            XingDuLogger.Shared.Info("RV", "udp path error: " + ex.Message);
+            CacheDialRoute(digits, "udp");
+            return udp;
         }
 
         // 兼容旧路径：TCP 信令打洞（对部分非对称 NAT 环境仍可能生效）。
@@ -1169,6 +1305,7 @@ public sealed class XingDuBridge : IDisposable
             if (punched != null)
             {
                 XingDuLogger.Shared.Info("RV", $"punch ok broker={brokerHost}:{RendezvousPunch.DefaultPort}");
+                CacheDialRoute(digits, "punch");
                 return TransportConnection.ForTcp(punched, "wan_direct", "tcp");
             }
             XingDuLogger.Shared.Info("RV", "punch failed");
